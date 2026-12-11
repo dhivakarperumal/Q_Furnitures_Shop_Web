@@ -549,11 +549,54 @@ async function initializeDatabase(pool) {
       PRIMARY KEY (user_id, combo_id),
       KEY combo_favorites_combo_idx (combo_id),
       CONSTRAINT combo_favorites_user_fk
-        FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
-      CONSTRAINT combo_favorites_combo_fk
-        FOREIGN KEY (combo_id) REFERENCES combos(id) ON DELETE CASCADE
+        FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  const [comboTableRows] = await pool.execute(
+    `SELECT TABLE_NAME, ENGINE
+     FROM INFORMATION_SCHEMA.TABLES
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('combos', 'combo_favorites')`,
+  );
+  for (const table of comboTableRows) {
+    if (table.ENGINE !== "InnoDB") {
+      await pool.query(`ALTER TABLE \`${table.TABLE_NAME}\` ENGINE=InnoDB`);
+    }
+  }
+  const [comboIdColumns] = await pool.execute(
+    `SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND ((TABLE_NAME = 'combos' AND COLUMN_NAME = 'id')
+         OR (TABLE_NAME = 'combo_favorites' AND COLUMN_NAME = 'combo_id'))`,
+  );
+  const comboIdColumn = comboIdColumns.find(
+    (column) => column.TABLE_NAME === "combos" && column.COLUMN_NAME === "id",
+  );
+  const favoriteComboIdColumn = comboIdColumns.find(
+    (column) => column.TABLE_NAME === "combo_favorites" && column.COLUMN_NAME === "combo_id",
+  );
+  if (!comboIdColumn || !favoriteComboIdColumn) {
+    throw new Error("Could not initialize combo favorites: the combo ID column is missing.");
+  }
+  if (!/^(tinyint|smallint|mediumint|int|integer|bigint)(\(\d+\))?( unsigned)?$/i.test(
+    comboIdColumn.COLUMN_TYPE,
+  )) {
+    throw new Error(`Could not initialize combo favorites: unsupported combos.id type "${comboIdColumn.COLUMN_TYPE}".`);
+  }
+  if (favoriteComboIdColumn.COLUMN_TYPE.toLowerCase() !== comboIdColumn.COLUMN_TYPE.toLowerCase()) {
+    await pool.query(
+      `ALTER TABLE combo_favorites MODIFY COLUMN combo_id ${comboIdColumn.COLUMN_TYPE} NOT NULL`,
+    );
+  }
+  const [comboFavoriteIndexes] = await pool.execute(
+    `SELECT COLUMN_NAME
+     FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'combo_favorites'
+       AND SEQ_IN_INDEX = 1`,
+  );
+  if (!comboFavoriteIndexes.some((index) => index.COLUMN_NAME === "combo_id")) {
+    await pool.query("ALTER TABLE combo_favorites ADD KEY combo_favorites_combo_idx (combo_id)");
+  }
   const [comboFavoriteForeignKeys] = await pool.execute(
     `SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'combo_favorites'
