@@ -129,7 +129,7 @@ const HomeReviews = () => {
                 key={review.id}
                 className="w-[min(85vw,360px)] shrink-0 snap-start sm:w-[calc((100%-1rem)/2)] lg:w-[calc((100%-2rem)/3)] xl:w-[calc((100%-3rem)/4)]"
               >
-                <article className="flex h-full flex-col rounded-2xl border border-[#634d3b] bg-[#351d0e] p-5 sm:p-6">
+                <article className="flex h-full flex-col rounded-2xl border border-[#b38a62] bg-gradient-to-br from-[#6f4a32] via-[#7e593d] to-[#906b4d] p-5 sm:p-6">
                   <div className="flex items-center gap-1" aria-label={`${review.rating} out of 5 stars`}>
                     {Array.from({ length: 5 }, (_, index) => (
                       <Star
@@ -140,7 +140,7 @@ const HomeReviews = () => {
                     ))}
                   </div>
 
-                  <p className="mt-4 flex-1 text-sm leading-6 text-[#f5e9dd]">“{review.comment}”</p>
+                  <p className="mt-4 flex-1 text-sm leading-6 text-[#fff7ed]">“{review.comment}”</p>
 
                   {review.review_image && (
                     <img
@@ -152,15 +152,15 @@ const HomeReviews = () => {
                   )}
 
                   {review.admin_reply && (
-                    <div className="mt-4 rounded-xl border-l-2 border-[#d49a46] bg-[#4a2d1d] px-3 py-2">
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#f0b965]">Q Living reply</p>
-                      <p className="mt-1 text-xs leading-5 text-[#f5e9dd]">{review.admin_reply}</p>
+                    <div className="mt-4 rounded-xl border-l-2 border-[#e8b96d] bg-white/10 px-3 py-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-[#ffd28a]">Q Living reply</p>
+                      <p className="mt-1 text-xs leading-5 text-white">{review.admin_reply}</p>
                     </div>
                   )}
 
-                  <div className="mt-5 border-t border-[#634d3b] pt-4">
+                  <div className="mt-5 border-t border-white/25 pt-4">
                     <p className="text-sm font-bold text-white">{review.user_name}</p>
-                    {review.product_name && <p className="mt-1 text-xs text-[#d6bda8]">Purchased: {review.product_name}</p>}
+                    {review.product_name && <p className="mt-1 text-xs text-[#f4dfc9]">Purchased: {review.product_name}</p>}
                   </div>
                 </article>
               </div>
