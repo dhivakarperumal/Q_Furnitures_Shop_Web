@@ -381,7 +381,7 @@ export default function Settings() {
         ...savedSettings,
       }));
       setSavedTaxSettings({ ...savedSettings, gstRate: savedRate });
-      toast.success("GST settings saved.");
+      toast.success("Settings updated successfully.");
     } catch (error) {
       const message = error.response?.data?.message || error.message || "Unable to save GST settings.";
       setTaxSettingsError(message);
