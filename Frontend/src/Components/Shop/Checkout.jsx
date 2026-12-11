@@ -89,7 +89,7 @@ const Checkout = () => {
     state: "",
     country: "India",
     zip_code: "",
-    payment_method: "Cash",
+    payment_method: "Razorpay",
   });
 
   useEffect(() => {
@@ -696,17 +696,6 @@ const Checkout = () => {
                     </h3>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition ${
-                        form.payment_method === "Cash" ? "border-[#ef7412] bg-[#fff7ef]" : "border-[#e5d8ca] hover:border-[#ef7412]/60"
-                      } ${submitting ? "cursor-not-allowed opacity-60" : ""}`}>
-                        <input type="radio" name="payment_method" value="Cash" checked={form.payment_method === "Cash"} onChange={updateForm} disabled={submitting} className="sr-only" />
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#fff0df] text-[#ef7412]"><Banknote size={20} /></span>
-                        <span>
-                          <span className="block text-sm font-bold text-[#351d0e]">Cash on Delivery</span>
-                          <span className="mt-0.5 block text-xs text-[#8b735e]">Pay when your order arrives</span>
-                        </span>
-                        {form.payment_method === "Cash" && <Check size={17} className="ml-auto shrink-0 text-[#ef7412]" />}
-                      </label>
-                      <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition ${
                         form.payment_method === "Razorpay" ? "border-[#ef7412] bg-[#fff7ef]" : "border-[#e5d8ca] hover:border-[#ef7412]/60"
                       } ${submitting ? "cursor-not-allowed opacity-60" : ""}`}>
                         <input type="radio" name="payment_method" value="Razorpay" checked={form.payment_method === "Razorpay"} onChange={updateForm} disabled={submitting} className="sr-only" />
@@ -716,6 +705,17 @@ const Checkout = () => {
                           <span className="mt-0.5 block text-xs text-[#8b735e]">UPI, cards and netbanking</span>
                         </span>
                         {form.payment_method === "Razorpay" && <Check size={17} className="ml-auto shrink-0 text-[#ef7412]" />}
+                      </label>
+                      <label className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 transition ${
+                        form.payment_method === "Cash" ? "border-[#ef7412] bg-[#fff7ef]" : "border-[#e5d8ca] hover:border-[#ef7412]/60"
+                      } ${submitting ? "cursor-not-allowed opacity-60" : ""}`}>
+                        <input type="radio" name="payment_method" value="Cash" checked={form.payment_method === "Cash"} onChange={updateForm} disabled={submitting} className="sr-only" />
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#fff0df] text-[#ef7412]"><Banknote size={20} /></span>
+                        <span>
+                          <span className="block text-sm font-bold text-[#351d0e]">Cash on Delivery</span>
+                          <span className="mt-0.5 block text-xs text-[#8b735e]">Pay when your order arrives</span>
+                        </span>
+                        {form.payment_method === "Cash" && <Check size={17} className="ml-auto shrink-0 text-[#ef7412]" />}
                       </label>
                     </div>
                   </section>
