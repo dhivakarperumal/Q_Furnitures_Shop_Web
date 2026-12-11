@@ -868,6 +868,12 @@ const Checkout = () => {
                           <span>−{formatCheckoutAmount(couponDiscount)}</span>
                         </div>
                       )}
+                      {couponDiscount > 0 && (
+                        <div className="flex justify-between text-[#725d4b]">
+                          <span>Amount after discount</span>
+                          <span className="font-semibold text-[#351d0e]">{formatCheckoutAmount(discountedSubtotal)}</span>
+                        </div>
+                      )}
                       <div className="flex justify-between text-[#725d4b]">
                         <span className="flex items-center gap-1.5">
                           {taxSettings
