@@ -1,8 +1,7 @@
 import { useContext, useEffect, useMemo, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Check,
-  CheckCircle2,
   CreditCard,
   Banknote,
   Info,
@@ -57,6 +56,7 @@ function loadRazorpay() {
 
 const Checkout = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useContext(AuthContext);
   const { cart, loadingCart, clearCart } = useContext(StoreContext);
   const [buyNowItem, setBuyNowItem] = useState(() => {
@@ -74,7 +74,6 @@ const Checkout = () => {
   const [isLoadingAddresses, setIsLoadingAddresses] = useState(false);
   const [addressSearch, setAddressSearch] = useState("");
   const [selectedAddressId, setSelectedAddressId] = useState(null);
-  const [createdOrderId, setCreatedOrderId] = useState("");
   const [taxSettings, setTaxSettings] = useState(null);
   const [taxSettingsLoading, setTaxSettingsLoading] = useState(true);
   const [taxSettingsError, setTaxSettingsError] = useState("");
@@ -355,7 +354,6 @@ const Checkout = () => {
     if (!data?.order_id) {
       throw new Error("The order was created but no order number was returned.");
     }
-    setCreatedOrderId(data.order_id);
     if (!buyNowItem) {
       await clearCart();
     } else {
@@ -363,6 +361,7 @@ const Checkout = () => {
       setBuyNowItem(null);
     }
     toast.success("Your order has been placed.");
+    navigate("/account?tab=orders", { replace: true });
   };
 
   const getCheckoutPayload = () => ({
@@ -466,33 +465,6 @@ const Checkout = () => {
 
   const fieldClass = "mt-1.5 w-full rounded-lg border border-[#e5d8ca] bg-white px-3 py-2.5 text-sm text-[#351d0e] outline-none transition focus:border-[#ef7412] focus:ring-2 focus:ring-[#ef7412]/10";
   const labelClass = "block text-xs font-semibold text-[#4c3525]";
-
-  if (createdOrderId) {
-    return (
-      <>
-        <PageHeader title="Order placed" />
-        <main className="min-h-[60vh] bg-gradient-to-br from-[#f7efe5] via-white to-[#fcfaf7] py-12 sm:py-16">
-          <PageContainer>
-            <section className="mx-auto max-w-xl rounded-2xl border border-[#e5d8ca] bg-white px-6 py-10 text-center shadow-sm sm:px-10">
-              <CheckCircle2 className="mx-auto text-[#278044]" size={54} />
-              <p className="mt-5 text-xs font-bold uppercase tracking-[0.18em] text-[#a06e46]">Order confirmed</p>
-              <h1 className="mt-2 text-3xl font-semibold text-[#351d0e]">Thank you for your order</h1>
-              <p className="mt-3 text-sm text-[#8b735e]">
-                Your order number is <strong className="text-[#351d0e]">{createdOrderId}</strong>.
-              </p>
-              <div className="mt-8 flex items-center justify-center gap-2 text-xs font-bold text-[#278044]">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#eaf5ed]"><Check size={15} /></span>
-                Your {form.fulfillment_type === "Pickup" ? "pickup" : "delivery"} details are securely processed
-              </div>
-              <Link to="/shop" className="mt-7 inline-flex rounded-lg bg-[#351d0e] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#a34720]">
-                Continue shopping
-              </Link>
-            </section>
-          </PageContainer>
-        </main>
-      </>
-    );
-  }
 
   return (
     <>
