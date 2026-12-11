@@ -3,8 +3,118 @@ const mysql = require("mysql2/promise");
 const { getDatabaseConfig } = require("../config/db");
 const { PRODUCT_SNAPSHOT_FIELDS } = require("./productSnapshotFields");
 
+const FOREIGN_KEY_PARENT_TABLES = [
+  "users",
+  "products",
+  "combos",
+  "orders",
+  "invoices",
+  "dealers",
+  "stock_transactions",
+  "invoice_items",
+  "credit_notes",
+  "suppliers",
+  "purchase_receipts",
+  "purchase_returns",
+  "purchase_receipt_items",
+];
+
 function createPool() {
   return mysql.createPool(getDatabaseConfig());
+}
+
+async function ensureForeignKeyParentId(pool, tableName) {
+  const [tableRows] = await pool.execute(
+    `SELECT ENGINE, TABLE_TYPE
+     FROM INFORMATION_SCHEMA.TABLES
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+    [tableName],
+  );
+  if (!tableRows.length) return;
+  if (tableRows[0].TABLE_TYPE !== "BASE TABLE") {
+    throw new Error(`Could not initialize foreign keys: ${tableName} is not a base table.`);
+  }
+  if (tableRows[0].ENGINE !== "InnoDB") {
+    await pool.query(`ALTER TABLE \`${tableName}\` ENGINE=InnoDB`);
+  }
+
+  const [columns] = await pool.execute(
+    `SELECT COLUMN_TYPE, IS_NULLABLE, EXTRA
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'id'`,
+    [tableName],
+  );
+  const idColumn = columns[0];
+  if (!idColumn) {
+    throw new Error(`Could not initialize foreign keys: ${tableName}.id is missing.`);
+  }
+  if (!/^(tinyint|smallint|mediumint|int|integer|bigint)(\(\d+\))?( unsigned)?$/i.test(
+    idColumn.COLUMN_TYPE,
+  )) {
+    throw new Error(`Could not initialize foreign keys: unsupported ${tableName}.id type "${idColumn.COLUMN_TYPE}".`);
+  }
+
+  const [indexes] = await pool.execute(
+    `SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME
+     FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
+    [tableName],
+  );
+  const idUniqueIndexes = new Map();
+  for (const index of indexes) {
+    if (!idUniqueIndexes.has(index.INDEX_NAME)) {
+      idUniqueIndexes.set(index.INDEX_NAME, {
+        isUnique: Number(index.NON_UNIQUE) === 0,
+        columnCount: 0,
+        startsWithId: false,
+      });
+    }
+    const indexDetails = idUniqueIndexes.get(index.INDEX_NAME);
+    indexDetails.columnCount += 1;
+    indexDetails.startsWithId ||= Number(index.SEQ_IN_INDEX) === 1 && index.COLUMN_NAME === "id";
+  }
+  const hasUniqueIdIndex = [...idUniqueIndexes.values()].some(
+    (index) => index.isUnique && index.columnCount === 1 && index.startsWithId,
+  );
+  if (idColumn.IS_NULLABLE === "YES") {
+    const [nullIdRows] = await pool.execute(
+      `SELECT COUNT(*) AS null_count FROM \`${tableName}\` WHERE id IS NULL`,
+    );
+    if (Number(nullIdRows[0].null_count) > 0) {
+      throw new Error(`Could not initialize foreign keys: ${tableName}.id contains NULL values.`);
+    }
+  }
+  if (!hasUniqueIdIndex) {
+    const [duplicateIds] = await pool.execute(
+      `SELECT id, COUNT(*) AS duplicate_count
+       FROM \`${tableName}\`
+       GROUP BY id
+       HAVING COUNT(*) > 1
+       LIMIT 1`,
+    );
+    if (duplicateIds.length) {
+      throw new Error(
+        `Could not initialize foreign keys: duplicate ${tableName}.id value "${duplicateIds[0].id}".`,
+      );
+    }
+    const hasPrimaryKey = indexes.some((index) => index.INDEX_NAME === "PRIMARY");
+    await pool.query(
+      hasPrimaryKey
+        ? `ALTER TABLE \`${tableName}\` ADD UNIQUE KEY \`${tableName}_id_unique\` (id)`
+        : `ALTER TABLE \`${tableName}\` ADD PRIMARY KEY (id)`,
+    );
+  }
+  if (!/auto_increment/i.test(idColumn.EXTRA || "")) {
+    await pool.query(
+      `ALTER TABLE \`${tableName}\` MODIFY COLUMN id ${idColumn.COLUMN_TYPE} NOT NULL AUTO_INCREMENT`,
+    );
+  }
+}
+
+async function ensureForeignKeyParentIds(pool) {
+  for (const tableName of FOREIGN_KEY_PARENT_TABLES) {
+    await ensureForeignKeyParentId(pool, tableName);
+  }
 }
 
 function parseLegacyOrderItems(value, orderId) {
@@ -390,6 +500,7 @@ async function initializeDatabase(pool) {
       UNIQUE KEY users_phone_unique (phone)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  await ensureForeignKeyParentIds(pool);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS categories (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -582,52 +693,6 @@ async function initializeDatabase(pool) {
     comboIdColumn.COLUMN_TYPE,
   )) {
     throw new Error(`Could not initialize combo favorites: unsupported combos.id type "${comboIdColumn.COLUMN_TYPE}".`);
-  }
-  const [comboIndexes] = await pool.execute(
-    `SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME
-     FROM INFORMATION_SCHEMA.STATISTICS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'combos'`,
-  );
-  const comboIdUniqueIndexes = new Map();
-  for (const index of comboIndexes) {
-    if (!comboIdUniqueIndexes.has(index.INDEX_NAME)) {
-      comboIdUniqueIndexes.set(index.INDEX_NAME, {
-        isUnique: Number(index.NON_UNIQUE) === 0,
-        columnCount: 0,
-        startsWithId: false,
-      });
-    }
-    const indexDetails = comboIdUniqueIndexes.get(index.INDEX_NAME);
-    indexDetails.columnCount += 1;
-    indexDetails.startsWithId ||= Number(index.SEQ_IN_INDEX) === 1 && index.COLUMN_NAME === "id";
-  }
-  const hasUniqueComboIdIndex = [...comboIdUniqueIndexes.values()].some(
-    (index) => index.isUnique && index.columnCount === 1 && index.startsWithId,
-  );
-  if (!hasUniqueComboIdIndex) {
-    const [duplicateComboIds] = await pool.execute(
-      `SELECT id, COUNT(*) AS duplicate_count
-       FROM combos
-       GROUP BY id
-       HAVING COUNT(*) > 1
-       LIMIT 1`,
-    );
-    if (duplicateComboIds.length) {
-      throw new Error(
-        `Could not initialize combo favorites: duplicate combos.id value "${duplicateComboIds[0].id}".`,
-      );
-    }
-    const hasPrimaryKey = comboIndexes.some((index) => index.INDEX_NAME === "PRIMARY");
-    await pool.query(
-      hasPrimaryKey
-        ? "ALTER TABLE combos ADD UNIQUE KEY combos_id_unique (id)"
-        : "ALTER TABLE combos ADD PRIMARY KEY (id)",
-    );
-  }
-  if (!/auto_increment/i.test(comboIdColumn.EXTRA || "")) {
-    await pool.query(
-      `ALTER TABLE combos MODIFY COLUMN id ${comboIdColumn.COLUMN_TYPE} NOT NULL AUTO_INCREMENT`,
-    );
   }
   if (favoriteComboIdColumn.COLUMN_TYPE.toLowerCase() !== comboIdColumn.COLUMN_TYPE.toLowerCase()) {
     await pool.query(
