@@ -11,10 +11,11 @@ function badRequest(message) {
 }
 
 function parseId(value) {
-  if (!/^\d+$/.test(value) || Number(value) < 1) {
-    throw badRequest("Banner ID must be a positive integer.");
+  const id = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 0) {
+    throw badRequest("Banner ID must be a non-negative integer.");
   }
-  return Number(value);
+  return id;
 }
 
 function isSafeImagePath(image) {
