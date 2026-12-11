@@ -43,7 +43,7 @@ export default function ComboOfferCard({ combo }) {
   const availableStock = Number(cartItem?.available_stock ?? combo.total_stock) || 0;
 
   return (
-    <article className="group flex h-full flex-col overflow-hidden rounded-2xl border border-[#eee4d8] bg-white shadow-[0_8px_24px_rgba(53,29,14,0.06)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_16px_34px_rgba(53,29,14,0.12)]">
+    <article className="group flex h-full flex-col overflow-hidden rounded-2xl border border-[#eee4d8] bg-white shadow-[0_8px_24px_rgba(53,29,14,0.06)] transition duration-300 hover:border-[#d9b48c] hover:shadow-[0_16px_34px_rgba(53,29,14,0.12)]">
       <div className="relative aspect-[5/4] overflow-hidden bg-[#f7f1e9]">
         <Link to={`/combo/${combo.id}`} aria-label={`View ${combo.name} details`} className="absolute inset-0">
           {image ? (
@@ -51,7 +51,7 @@ export default function ComboOfferCard({ combo }) {
               src={image}
               alt={combo.name}
               loading="lazy"
-              className="h-full w-full object-contain"
+              className="h-full w-full object-contain transition-[filter] duration-300 group-hover:brightness-105"
             />
           ) : (
             <div className="flex h-full items-center justify-center text-[#c7b5a2]">
