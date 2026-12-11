@@ -515,8 +515,8 @@ const CreateOrder = () => {
             p.product_code?.toLowerCase().includes(searchTerm);
         const matchesCategory = !selectedCategory ||
             String(p.category || "").trim().toLowerCase() === String(selectedCategory.name || "").trim().toLowerCase();
-        const isAvailable = String(p.status || "").toLowerCase() === "active" && Number(p.total_stock || p.stock || 0) > 0;
-        return matchesSearch && matchesCategory && isAvailable && p.product_type !== "Combo Product";
+        const isActive = String(p.status || "").toLowerCase() === "active";
+        return matchesSearch && matchesCategory && isActive && p.product_type !== "Combo Product";
     }).sort((a, b) => {
         if (productSort === "name") {
             return String(a.name || "").localeCompare(String(b.name || ""));
@@ -666,6 +666,7 @@ const CreateOrder = () => {
                                         {filteredProducts.map(product => {
                                             const productImage = getProductVariants(product)[0]?.images?.[0] || product.image;
                                             const price = product.selling_price || product.offer_price || product.price || 0;
+                                            const isAvailable = Number(product.total_stock || product.stock || 0) > 0;
                                             const productQuantity = formData.items
                                                 .filter(item => item.product_id === product.id)
                                                 .reduce((total, item) => total + item.quantity, 0);
@@ -677,10 +678,11 @@ const CreateOrder = () => {
                                                     <button
                                                         type="button"
                                                         onClick={() => handleProductClick(product)}
+                                                        disabled={!isAvailable}
                                                         aria-label={`Choose options for ${product.name}`}
-                                                        className="block w-full text-left focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary"
+                                                        className={`block w-full text-left focus:outline-none focus:ring-2 focus:ring-inset focus:ring-primary disabled:cursor-not-allowed ${isAvailable ? "" : "opacity-70"}`}
                                                     >
-                                                        <div className="aspect-[4/3] bg-gray-50">
+                                                        <div className="relative aspect-[4/3] bg-gray-50">
                                                             {productImage ? (
                                                                 <img
                                                                     src={resolveImageUrl(productImage)}
@@ -692,6 +694,11 @@ const CreateOrder = () => {
                                                                 <div className="flex h-full items-center justify-center text-gray-300">
                                                                     <FiPackage size={28} />
                                                                 </div>
+                                                            )}
+                                                            {!isAvailable && (
+                                                                <span className="absolute left-2 top-2 rounded-full bg-slate-800/85 px-2 py-1 text-[9px] font-bold text-white">
+                                                                    Out of stock
+                                                                </span>
                                                             )}
                                                         </div>
                                                         <div className="px-2.5 pt-2">
@@ -707,8 +714,9 @@ const CreateOrder = () => {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleProductClick(product)}
+                                                                disabled={!isAvailable}
                                                                 aria-label={`Add ${product.name}`}
-                                                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-colors hover:bg-primary-dark"
+                                                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-colors hover:bg-primary-dark disabled:cursor-not-allowed disabled:bg-gray-300"
                                                             >
                                                                 <FiPlus size={15} />
                                                             </button>
