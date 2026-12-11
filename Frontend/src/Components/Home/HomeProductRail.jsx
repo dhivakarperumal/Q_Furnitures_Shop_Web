@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import api from "../../api";
 import PageContainer from "../CommenComponents/PageContainer";
 import ProductCard from "../Shop/ProductCard";
+import { fetchAllHomeProducts } from "./fetchAllHomeProducts";
 
 export default function HomeProductRail({ id, eyebrow, title, description, emptyMessage, sortProducts }) {
   const [products, setProducts] = useState([]);
@@ -11,17 +11,11 @@ export default function HomeProductRail({ id, eyebrow, title, description, empty
   const sliderRef = useRef(null);
 
   const requestProducts = useCallback(async () => {
-    const response = await api.get("/products", {
-      params: { page: 1, limit: 100, status: "All", exclude_combo_products: true },
-    });
-    if (!Array.isArray(response.data?.products)) {
-      throw new Error("The products response did not contain a product list.");
-    }
-
-    const activeProducts = response.data.products.filter((product) =>
+    const products = await fetchAllHomeProducts({ status: "All", exclude_combo_products: true });
+    const activeProducts = products.filter((product) =>
       product.status === "Active" && product.product_type !== "Combo Product",
     );
-    return sortProducts(activeProducts).slice(0, 10);
+    return sortProducts(activeProducts);
   }, [sortProducts]);
 
   useEffect(() => {
