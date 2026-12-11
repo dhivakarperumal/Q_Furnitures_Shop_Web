@@ -756,9 +756,22 @@ function createOrderService(pool) {
         throw requestError(400, "Order status is invalid.");
       }
 
+      const [currentRows] = await pool.execute(
+        `SELECT status, tracking_number, courier_name, shipped_at
+         FROM orders WHERE id = ? LIMIT 1`,
+        [id],
+      );
+      const currentOrder = currentRows[0];
+      if (!currentOrder) throw requestError(404, "Order was not found.");
+
       const assignments = ["status = ?"];
       const values = [status];
-      if (status === "Shipping") {
+      const hasShippingStarted = Boolean(
+        currentOrder.tracking_number || currentOrder.courier_name || currentOrder.shipped_at,
+      ) || ["Shipping", "Shipped", "Out for Delivery", "Delivered"].includes(currentOrder.status);
+      const requiresShippingDetails = hasShippingStarted ||
+        ["Shipping", "Out for Delivery", "Delivered"].includes(status);
+      if (requiresShippingDetails) {
         assignments.push("tracking_number = ?", "courier_name = ?");
         values.push(
           readText(body.tracking_number, "Tracking number", { required: true }),
@@ -768,7 +781,8 @@ function createOrderService(pool) {
           assignments.push("shipped_at = ?");
           values.push(readDateTime(body.shipped_at, "Shipped date"));
         }
-      } else if (status === "Cancelled") {
+      }
+      if (status === "Cancelled") {
         assignments.push("cancellation_reason = ?");
         values.push(readText(body.cancellation_reason, "Cancellation reason", {
           required: true,

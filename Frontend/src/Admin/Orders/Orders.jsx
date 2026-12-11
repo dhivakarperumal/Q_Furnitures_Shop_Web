@@ -61,7 +61,9 @@ const Orders = ({ statusFilter = "All" }) => {
     status: "",
     tracking: "",
     courier: "",
-    reason: ""
+    reason: "",
+    requiresShippingInfo: false,
+    shippedAt: "",
   });
 
   const [activeStatus, setActiveStatus] = useState(statusFilter);
@@ -100,13 +102,22 @@ const Orders = ({ statusFilter = "All" }) => {
   };
 
   const handleQuickStatusUpdate = async (orderId, newStatus) => {
-    if (newStatus === "Shipping" || newStatus === "Cancelled") {
+    const order = orders.find((item) => String(item.id) === String(orderId));
+    const hasShippingStarted = Boolean(
+      order?.tracking_number || order?.courier_name || order?.shipped_at,
+    ) || ["Shipping", "Shipped", "Out for Delivery", "Delivered"].includes(order?.status);
+    const requiresShippingInfo = hasShippingStarted ||
+      ["Shipping", "Out for Delivery", "Delivered"].includes(newStatus);
+
+    if (requiresShippingInfo || newStatus === "Cancelled") {
       setModalData({
         orderId,
         status: newStatus,
-        tracking: "",
-        courier: "",
-        reason: ""
+        tracking: order?.tracking_number || "",
+        courier: order?.courier_name || "",
+        reason: "",
+        requiresShippingInfo,
+        shippedAt: order?.shipped_at || "",
       });
       setShowModal(true);
       return;
@@ -123,7 +134,7 @@ const Orders = ({ statusFilter = "All" }) => {
       fetchOrders();
     } catch (error) {
       console.error("Status Sync Error:", error);
-      toast.error("Failed to sync pipeline status");
+      toast.error(error.response?.data?.message || "Failed to sync pipeline status");
     } finally {
       setLoading(false);
     }
@@ -133,14 +144,17 @@ const Orders = ({ statusFilter = "All" }) => {
     e.preventDefault();
     const updateData = { status: modalData.status };
 
-    if (modalData.status === "Shipping") {
+    if (modalData.requiresShippingInfo) {
       if (!modalData.tracking || !modalData.courier) {
-        return toast.error("Logistics data incomplete");
+        return toast.error("Tracking number and courier name are required.");
       }
       updateData.tracking_number = modalData.tracking;
       updateData.courier_name = modalData.courier;
-      updateData.shipped_at = new Date().toISOString();
-    } else if (modalData.status === "Cancelled") {
+      if (!modalData.shippedAt && ["Shipping", "Out for Delivery"].includes(modalData.status)) {
+        updateData.shipped_at = new Date().toISOString();
+      }
+    }
+    if (modalData.status === "Cancelled") {
       if (!modalData.reason) {
         return toast.error("Cancellation rationale required");
       }
@@ -611,10 +625,10 @@ const Orders = ({ statusFilter = "All" }) => {
               </div>
 
               <form onSubmit={handleModalSubmit} className="p-8 space-y-6">
-                {modalData.status === "Shipping" ? (
+                {modalData.requiresShippingInfo && (
                   <>
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">Docket Number / AWB</label>
+                      <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">Tracking Number / AWB</label>
                       <input
                         required
                         type="text"
@@ -625,7 +639,7 @@ const Orders = ({ statusFilter = "All" }) => {
                       />
                     </div>
                     <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">Courier Intelligence Unit</label>
+                      <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">Courier Office / Service Name</label>
                       <input
                         required
                         type="text"
@@ -636,7 +650,8 @@ const Orders = ({ statusFilter = "All" }) => {
                       />
                     </div>
                   </>
-                ) : (
+                )}
+                {modalData.status === "Cancelled" && (
                   <div className="space-y-2">
                     <label className="text-[10px] font-black uppercase text-gray-400 tracking-widest ml-1">Cancellation Rationale</label>
                     <textarea

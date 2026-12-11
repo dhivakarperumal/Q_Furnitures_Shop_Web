@@ -1,6 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { calculateOrderAmounts, calculateCartTotals, normalizeOrder } = require("./orderService");
+const {
+  calculateOrderAmounts,
+  calculateCartTotals,
+  createOrderService,
+  normalizeOrder,
+} = require("./orderService");
 
 const requiredContactAndItemFields = {
   customer_name: "Customer",
@@ -53,4 +58,47 @@ test("delivery orders still require a complete delivery address", () => {
     }),
     { status: 400, message: "Street address is required." },
   );
+});
+
+test("moving an order to out for delivery requires tracking and courier details", async () => {
+  const updates = [];
+  const service = createOrderService({
+    async execute(sql, values) {
+      if (sql.includes("FROM orders WHERE id = ? LIMIT 1")) {
+        return [[{ status: "Order Placed", tracking_number: null, courier_name: null, shipped_at: null }]];
+      }
+      if (sql.startsWith("UPDATE orders SET")) updates.push({ sql, values });
+      throw new Error(`Unexpected query: ${sql}`);
+    },
+  });
+
+  await assert.rejects(
+    service.updateStatus(7, { status: "Out for Delivery" }),
+    { status: 400, message: "Tracking number is required." },
+  );
+  assert.equal(updates.length, 0);
+});
+
+test("status changes after shipping require tracking and courier details again", async () => {
+  const updates = [];
+  const service = createOrderService({
+    async execute(sql, values) {
+      if (sql.includes("FROM orders WHERE id = ? LIMIT 1")) {
+        return [[{
+          status: "Out for Delivery",
+          tracking_number: "AWB-OLD",
+          courier_name: "Courier",
+          shipped_at: "2026-12-10 10:00:00",
+        }]];
+      }
+      if (sql.startsWith("UPDATE orders SET")) updates.push({ sql, values });
+      throw new Error(`Unexpected query: ${sql}`);
+    },
+  });
+
+  await assert.rejects(
+    service.updateStatus(7, { status: "Packing", tracking_number: "AWB-NEW" }),
+    { status: 400, message: "Courier name is required." },
+  );
+  assert.equal(updates.length, 0);
 });
