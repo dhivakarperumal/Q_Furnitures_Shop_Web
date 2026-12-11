@@ -65,10 +65,10 @@ const HomeReviews = () => {
 
       const gap = Number.parseFloat(window.getComputedStyle(slider).columnGap) || 0;
       const nextScrollLeft = slider.scrollLeft + currentCard.getBoundingClientRect().width + gap;
-      if (nextScrollLeft >= maxScrollLeft - 1) {
+      if (slider.scrollLeft >= maxScrollLeft - 1) {
         slider.scrollTo({ left: 0, behavior: "smooth" });
       } else {
-        slider.scrollTo({ left: nextScrollLeft, behavior: "smooth" });
+        slider.scrollTo({ left: Math.min(nextScrollLeft, maxScrollLeft), behavior: "smooth" });
       }
     }, 4000);
 
