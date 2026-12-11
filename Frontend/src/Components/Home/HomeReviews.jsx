@@ -127,11 +127,7 @@ const HomeReviews = () => {
             {reviews.map((review) => (
               <div
                 key={review.id}
-                className={`w-[min(85vw,360px)] shrink-0 snap-start sm:w-[calc((100%-1rem)/2)] ${
-                  reviews.length <= 2
-                    ? "lg:w-[calc((100%-1rem)/2)] xl:w-[calc((100%-1rem)/2)]"
-                    : "lg:w-[calc((100%-2rem)/3)] xl:w-[calc((100%-3rem)/4)]"
-                }`}
+                className="w-[min(85vw,360px)] shrink-0 snap-start sm:w-[calc((100%-1rem)/2)] lg:w-[calc((100%-2rem)/3)] xl:w-[calc((100%-3rem)/4)]"
               >
                 <article className="flex h-full flex-col rounded-2xl border border-[#eee4d8] bg-[#fcfaf7] p-5 sm:p-6">
                   <div className="flex items-center gap-1" aria-label={`${review.rating} out of 5 stars`}>
