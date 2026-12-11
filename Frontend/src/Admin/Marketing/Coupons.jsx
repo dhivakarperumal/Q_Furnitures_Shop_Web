@@ -68,6 +68,23 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
 
+function getCouponStatus(coupon, now) {
+  if (coupon.status !== "active") return "inactive";
+  const startTime = new Date(coupon.start_date).getTime();
+  const expiryTime = new Date(coupon.expiry_date).getTime();
+  if (!Number.isFinite(startTime) || !Number.isFinite(expiryTime)) return "inactive";
+  if (now < startTime) return "scheduled";
+  if (now > expiryTime) return "expired";
+  return "active";
+}
+
+function getCouponStatusClass(status) {
+  if (status === "active") return "bg-emerald-50 text-emerald-600";
+  if (status === "expired") return "bg-red-50 text-red-600";
+  if (status === "scheduled") return "bg-blue-50 text-blue-600";
+  return "bg-orange-50 text-orange-600";
+}
+
 function Coupons() {
   const [coupons, setCoupons] = useState([]);
   const [products, setProducts] = useState([]);
@@ -83,6 +100,7 @@ function Coupons() {
   const [currentPage, setCurrentPage] = useState(1);
   const [viewMode, setViewMode] = useState("table");
   const [formData, setFormData] = useState(emptyCoupon);
+  const [currentTime, setCurrentTime] = useState(Date.now());
 
   const fetchCoupons = async () => {
     try {
@@ -141,6 +159,11 @@ function Coupons() {
   useEffect(() => {
     fetchCoupons();
     fetchOptions();
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -222,7 +245,8 @@ function Coupons() {
         const query = searchTerm.trim().toLowerCase();
         const matchesSearch = !query || [entry.code, entry.name]
           .some((value) => String(value || "").toLowerCase().includes(query));
-        return matchesSearch && (statusFilter === "All" || entry.status === statusFilter);
+        const effectiveStatus = getCouponStatus(entry, currentTime);
+        return matchesSearch && (statusFilter === "All" || effectiveStatus === statusFilter);
       });
       setCurrentPage((page) => Math.min(page, Math.ceil(remainingFiltered.length / 10) || 1));
       toast.success("Coupon deleted.");
@@ -238,11 +262,12 @@ function Coupons() {
     const query = searchTerm.trim().toLowerCase();
     const matchesSearch = !query || [coupon.code, coupon.name]
       .some((value) => String(value || "").toLowerCase().includes(query));
-    return matchesSearch && (statusFilter === "All" || coupon.status === statusFilter);
+    const effectiveStatus = getCouponStatus(coupon, currentTime);
+    return matchesSearch && (statusFilter === "All" || effectiveStatus === statusFilter);
   });
   const totalPages = Math.ceil(filteredCoupons.length / 10) || 1;
   const currentCoupons = filteredCoupons.slice((currentPage - 1) * 10, currentPage * 10);
-  const activeCount = coupons.filter((coupon) => coupon.status === "active").length;
+  const activeCount = coupons.filter((coupon) => getCouponStatus(coupon, currentTime) === "active").length;
   const inactiveCount = coupons.length - activeCount;
 
   if (loading) {
@@ -312,6 +337,8 @@ function Coupons() {
               <option value="All">Select Status</option>
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
+              <option value="expired">Expired</option>
+              <option value="scheduled">Scheduled</option>
             </select>
             <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           </div>
@@ -343,28 +370,31 @@ function Coupons() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {currentCoupons.length ? currentCoupons.map((coupon, index) => (
-                  <tr key={coupon.id} className="group transition-colors hover:bg-gray-50/50">
-                    <td className="px-4 py-4 text-sm font-bold text-gray-500">{(currentPage - 1) * 10 + index + 1}</td>
-                    <td className="px-4 py-4"><span className="inline-flex rounded-lg border border-gray-200 bg-gray-100 px-3 py-1 text-xs font-bold text-gray-800">{coupon.code}</span></td>
-                    <td className="px-4 py-4"><p className="font-bold text-slate-800">{coupon.name}</p><p className="mt-1 max-w-48 truncate text-xs text-gray-400">{coupon.description}</p></td>
-                    <td className="px-4 py-4 font-black text-primary-dark">{coupon.discount_type === "percentage" ? `${coupon.discount_value}%` : `₹${coupon.discount_value}`}</td>
-                    <td className="px-4 py-4 text-xs font-semibold text-slate-600"><div>Start: {formatDate(coupon.start_date)}</div><div className="mt-1">End: {formatDate(coupon.expiry_date)}</div></td>
-                    <td className="px-4 py-4 text-sm font-bold text-slate-700">{coupon.usage_count || 0}{coupon.usage_limit_global ? ` / ${coupon.usage_limit_global}` : " used"}</td>
-                    <td className="px-4 py-4 text-xs font-bold capitalize text-slate-700">{String(coupon.coupon_scope || "all").replace(/_/g, " ")}</td>
-                    <td className="px-4 py-4 text-center"><span className={`inline-block rounded-lg px-3 py-1 text-[11px] font-bold ${coupon.status === "active" ? "bg-emerald-50 text-emerald-600" : "bg-orange-50 text-orange-600"}`}>{coupon.status}</span></td>
-                    <td className="px-4 py-4">
-                      <div className="flex items-center justify-center gap-2">
-                        <button type="button" onClick={() => openModal(coupon)} className="flex h-8 w-8 items-center justify-center rounded-full bg-orange-50 text-primary-dark transition-colors hover:bg-orange-100" title="Edit">
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button type="button" onClick={() => handleDelete(coupon)} disabled={deletingId === coupon.id} className="flex h-8 w-8 items-center justify-center rounded-full bg-red-50 text-red-500 transition-colors hover:bg-red-100 disabled:opacity-50" title="Delete">
-                          {deletingId === coupon.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )) : (
+                {currentCoupons.length ? currentCoupons.map((coupon, index) => {
+                  const effectiveStatus = getCouponStatus(coupon, currentTime);
+                  return (
+                    <tr key={coupon.id} className="group transition-colors hover:bg-gray-50/50">
+                      <td className="px-4 py-4 text-sm font-bold text-gray-500">{(currentPage - 1) * 10 + index + 1}</td>
+                      <td className="px-4 py-4"><span className="inline-flex rounded-lg border border-gray-200 bg-gray-100 px-3 py-1 text-xs font-bold text-gray-800">{coupon.code}</span></td>
+                      <td className="px-4 py-4"><p className="font-bold text-slate-800">{coupon.name}</p><p className="mt-1 max-w-48 truncate text-xs text-gray-400">{coupon.description}</p></td>
+                      <td className="px-4 py-4 font-black text-primary-dark">{coupon.discount_type === "percentage" ? `${coupon.discount_value}%` : `₹${coupon.discount_value}`}</td>
+                      <td className="px-4 py-4 text-xs font-semibold text-slate-600"><div>Start: {formatDate(coupon.start_date)}</div><div className="mt-1">End: {formatDate(coupon.expiry_date)}</div></td>
+                      <td className="px-4 py-4 text-sm font-bold text-slate-700">{coupon.usage_count || 0}{coupon.usage_limit_global ? ` / ${coupon.usage_limit_global}` : " used"}</td>
+                      <td className="px-4 py-4 text-xs font-bold capitalize text-slate-700">{String(coupon.coupon_scope || "all").replace(/_/g, " ")}</td>
+                      <td className="px-4 py-4 text-center"><span className={`inline-block rounded-lg px-3 py-1 text-[11px] font-bold ${getCouponStatusClass(effectiveStatus)}`}>{effectiveStatus}</span></td>
+                      <td className="px-4 py-4">
+                        <div className="flex items-center justify-center gap-2">
+                          <button type="button" onClick={() => openModal(coupon)} className="flex h-8 w-8 items-center justify-center rounded-full bg-orange-50 text-primary-dark transition-colors hover:bg-orange-100" title="Edit">
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button type="button" onClick={() => handleDelete(coupon)} disabled={deletingId === coupon.id} className="flex h-8 w-8 items-center justify-center rounded-full bg-red-50 text-red-500 transition-colors hover:bg-red-100 disabled:opacity-50" title="Delete">
+                            {deletingId === coupon.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                }) : (
                   <tr><td colSpan="9" className="px-5 py-12 text-center text-sm font-semibold text-slate-500">No coupons found. Create one to get started.</td></tr>
                 )}
               </tbody>
@@ -373,39 +403,42 @@ function Coupons() {
         </section>
       ) : (
         <section className="mb-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {currentCoupons.length ? currentCoupons.map((coupon) => (
-            <article key={coupon.id} className="flex h-full flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md">
-              <div className="mb-4 flex items-start justify-between gap-3">
-                <span className="flex h-14 w-14 items-center justify-center rounded-xl border border-orange-100 bg-orange-50 text-primary">
-                  <Tag className="h-6 w-6" />
-                </span>
-                <span className="rounded bg-gray-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">{coupon.code}</span>
-              </div>
-              <div className="flex-1">
-                <h3 className="mb-1 text-sm font-bold text-slate-800">{coupon.name}</h3>
-                <p className="mb-4 line-clamp-2 text-xs text-gray-500">{coupon.description || "No description provided."}</p>
-                <div className="mb-4 flex items-center gap-4">
-                  <div>
-                    <p className="text-[10px] font-medium text-gray-400">Discount</p>
-                    <p className="text-sm font-bold text-primary-dark">{coupon.discount_type === "percentage" ? `${coupon.discount_value}%` : `₹${coupon.discount_value}`}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-medium text-gray-400">Status</p>
-                    <span className={`mt-0.5 inline-block rounded px-2 py-0.5 text-[10px] font-bold uppercase ${coupon.status === "active" ? "bg-emerald-50 text-emerald-600" : "bg-orange-50 text-orange-600"}`}>{coupon.status}</span>
-                  </div>
+          {currentCoupons.length ? currentCoupons.map((coupon) => {
+            const effectiveStatus = getCouponStatus(coupon, currentTime);
+            return (
+              <article key={coupon.id} className="flex h-full flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md">
+                <div className="mb-4 flex items-start justify-between gap-3">
+                  <span className="flex h-14 w-14 items-center justify-center rounded-xl border border-orange-100 bg-orange-50 text-primary">
+                    <Tag className="h-6 w-6" />
+                  </span>
+                  <span className="rounded bg-gray-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">{coupon.code}</span>
                 </div>
-                <p className="text-xs font-medium text-gray-500">Valid until {formatDate(coupon.expiry_date)}</p>
-              </div>
-              <div className="mt-auto flex shrink-0 items-center gap-2 border-t border-gray-50 pt-4">
-                <button type="button" onClick={() => openModal(coupon)} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-orange-200 py-1.5 text-xs font-bold text-primary-dark transition-colors hover:bg-orange-50">
-                  <Pencil className="h-3 w-3" />Edit
-                </button>
-                <button type="button" onClick={() => handleDelete(coupon)} disabled={deletingId === coupon.id} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 py-1.5 text-xs font-bold text-red-500 transition-colors hover:bg-red-50 disabled:opacity-50">
-                  {deletingId === coupon.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}Delete
-                </button>
-              </div>
-            </article>
-          )) : (
+                <div className="flex-1">
+                  <h3 className="mb-1 text-sm font-bold text-slate-800">{coupon.name}</h3>
+                  <p className="mb-4 line-clamp-2 text-xs text-gray-500">{coupon.description || "No description provided."}</p>
+                  <div className="mb-4 flex items-center gap-4">
+                    <div>
+                      <p className="text-[10px] font-medium text-gray-400">Discount</p>
+                      <p className="text-sm font-bold text-primary-dark">{coupon.discount_type === "percentage" ? `${coupon.discount_value}%` : `₹${coupon.discount_value}`}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-medium text-gray-400">Status</p>
+                      <span className={`mt-0.5 inline-block rounded px-2 py-0.5 text-[10px] font-bold uppercase ${getCouponStatusClass(effectiveStatus)}`}>{effectiveStatus}</span>
+                    </div>
+                  </div>
+                  <p className="text-xs font-medium text-gray-500">Valid until {formatDate(coupon.expiry_date)}</p>
+                </div>
+                <div className="mt-auto flex shrink-0 items-center gap-2 border-t border-gray-50 pt-4">
+                  <button type="button" onClick={() => openModal(coupon)} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-orange-200 py-1.5 text-xs font-bold text-primary-dark transition-colors hover:bg-orange-50">
+                    <Pencil className="h-3 w-3" />Edit
+                  </button>
+                  <button type="button" onClick={() => handleDelete(coupon)} disabled={deletingId === coupon.id} className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 py-1.5 text-xs font-bold text-red-500 transition-colors hover:bg-red-50 disabled:opacity-50">
+                    {deletingId === coupon.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}Delete
+                  </button>
+                </div>
+              </article>
+            );
+          }) : (
             <div className="col-span-full rounded-2xl border border-gray-200 bg-white p-12 text-center text-sm font-semibold text-slate-500">No coupons found. Create one to get started.</div>
           )}
         </section>
