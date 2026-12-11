@@ -165,10 +165,26 @@ const CreateOrder = () => {
                     api.get("/auth/users"),
                     api.get("/categories")
                 ]);
-                const productList = Array.isArray(prodRes.data) ? prodRes.data : prodRes.data?.products;
-                if (!Array.isArray(productList) || !Array.isArray(userRes.data) || !Array.isArray(catRes.data)) {
+                const firstPageProducts = Array.isArray(prodRes.data) ? prodRes.data : prodRes.data?.products;
+                if (!Array.isArray(firstPageProducts) || !Array.isArray(userRes.data) || !Array.isArray(catRes.data)) {
                     throw new Error("The product, customer, or category response was invalid.");
                 }
+                const totalPages = Math.min(100, Math.max(1, Number(prodRes.data?.pagination?.totalPages) || 1));
+                const remainingProductPages = totalPages > 1
+                    ? await Promise.all(
+                        Array.from({ length: totalPages - 1 }, (_, index) =>
+                            api.get("/products", { params: { page: index + 2, limit: 100 } }),
+                        ),
+                    )
+                    : [];
+                const productList = [...firstPageProducts];
+                remainingProductPages.forEach(({ data }) => {
+                    const pageProducts = Array.isArray(data) ? data : data?.products;
+                    if (!Array.isArray(pageProducts)) {
+                        throw new Error("A product page response was invalid.");
+                    }
+                    productList.push(...pageProducts);
+                });
                 setProducts(productList);
                 setUsers(userRes.data);
                 setCategories(catRes.data);
@@ -497,7 +513,8 @@ const CreateOrder = () => {
         const searchTerm = shopProductSearch.trim().toLowerCase();
         const matchesSearch = String(p.name || "").toLowerCase().includes(searchTerm) ||
             p.product_code?.toLowerCase().includes(searchTerm);
-        const matchesCategory = !selectedCategory || p.category === selectedCategory.name;
+        const matchesCategory = !selectedCategory ||
+            String(p.category || "").trim().toLowerCase() === String(selectedCategory.name || "").trim().toLowerCase();
         const isAvailable = String(p.status || "").toLowerCase() === "active" && Number(p.total_stock || p.stock || 0) > 0;
         return matchesSearch && matchesCategory && isAvailable && p.product_type !== "Combo Product";
     }).sort((a, b) => {
