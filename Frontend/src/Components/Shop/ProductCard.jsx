@@ -61,7 +61,7 @@ export default function ProductCard({ product, compact = false }) {
   );
 
   return (
-    <article className={`group flex h-full flex-col overflow-hidden border border-[#eee4d8] bg-white transition duration-300 hover:shadow-[0_16px_34px_rgba(53,29,14,0.12)] ${compact ? "rounded-xl shadow-[0_3px_12px_rgba(53,29,14,0.05)]" : "rounded-2xl shadow-[0_8px_24px_rgba(53,29,14,0.06)]"}`}>
+    <article className={`group flex h-full flex-col overflow-hidden border border-[#eee4d8] bg-white transition duration-300 hover:border-[#d9b48c] hover:shadow-[0_16px_34px_rgba(53,29,14,0.12)] ${compact ? "rounded-xl shadow-[0_3px_12px_rgba(53,29,14,0.05)]" : "rounded-2xl shadow-[0_8px_24px_rgba(53,29,14,0.06)]"}`}>
       <div className="relative aspect-[5/4] overflow-hidden bg-[#f7f1e9]">
         <Link to={`/products/${productId}`} aria-label={`View ${product.name} details`} className="absolute inset-0">
           {image ? (
@@ -69,7 +69,7 @@ export default function ProductCard({ product, compact = false }) {
               src={image}
               alt={product.name}
               loading="lazy"
-              className="h-full w-full object-contain"
+              className="h-full w-full object-contain transition-[filter] duration-300 group-hover:brightness-105"
             />
           ) : (
             <div className="flex h-full items-center justify-center text-[#c7b5a2]">
