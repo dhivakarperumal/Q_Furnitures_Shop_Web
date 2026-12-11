@@ -21,7 +21,7 @@ import { AuthContext } from "../../PrivateRouter/AuthContext";
 import { StoreContext } from "../../PrivateRouter/StoreContext";
 import { resolveMediaUrl } from "../../utils/media";
 import { openBuyNowCheckout } from "../../utils/buyNow";
-import { getProductStock } from "../../utils/stock";
+import { getDefaultProductVariantSelection, getProductStock } from "../../utils/stock";
 import PageContainer from "../CommenComponents/PageContainer";
 import PageHeader from "../CommenComponents/PageHeader";
 import ProductCard from "./ProductCard";
@@ -110,7 +110,12 @@ function ProductDetails() {
 
     api.get(`/products/${id}`)
       .then(({ data }) => {
-        if (active) setProduct(data);
+        if (active) {
+          const defaultSelection = getDefaultProductVariantSelection(data);
+          setProduct(data);
+          setActiveVariant(defaultSelection.variantIndex);
+          setSelectedSize(defaultSelection.size);
+        }
       })
       .catch((error) => {
         console.error("Product details request failed:", error);

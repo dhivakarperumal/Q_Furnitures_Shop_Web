@@ -3,10 +3,10 @@ import { Armchair, Heart, Minus, Plus, ShoppingBag, ShoppingCart, Star } from "l
 import { Link, useNavigate } from "react-router-dom";
 import { StoreContext } from "../../PrivateRouter/StoreContext";
 import { resolveMediaUrl } from "../../utils/media";
-import { getProductStock } from "../../utils/stock";
+import { getDefaultProductVariantSelection, getProductStock } from "../../utils/stock";
 import { openBuyNowCheckout } from "../../utils/buyNow";
 
-function getProductImage(product) {
+function getProductImage(product, variant) {
   let images = product.images;
   if (typeof images === "string") {
     try {
@@ -18,8 +18,9 @@ function getProductImage(product) {
 
   const imageIndex = Number(product.main_image_index) || 0;
   const galleryImage = Array.isArray(images) ? images[imageIndex] || images[0] : "";
-  const variantImage = product.variants?.find((variant) => variant.image || variant.images?.length);
-  const image = galleryImage || product.image || variantImage?.image || variantImage?.images?.[0];
+  const image = variant?.image || variant?.images?.[0] ||
+    galleryImage || product.image ||
+    product.variants?.find((item) => item.image || item.images?.length)?.image;
   return resolveMediaUrl(image);
 }
 
@@ -39,17 +40,16 @@ export default function ProductCard({ product, compact = false }) {
   const navigate = useNavigate();
   const { cart, wishlist, addToCart, updateCartQuantity, toggleWishlist } = useContext(StoreContext);
   const productId = product.id ?? product.product_id;
-  const image = getProductImage(product);
-  const defaultVariant = product.variants?.[0] || null;
+  const { variant: defaultVariant, size: defaultVariantSize } = getDefaultProductVariantSelection(product);
+  const image = getProductImage(product, defaultVariant);
   const defaultVariantColor = String(defaultVariant?.colorName || defaultVariant?.color || defaultVariant?.colour || "Default");
-  const defaultVariantSize = String(defaultVariant?.size || defaultVariant?.selectedSizes?.[0] || "Free Size");
   const price = Number(product.offer_price ?? product.selling_price ?? product.mrp) || 0;
   const mrp = Number(product.mrp) || 0;
   const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
   const isCombo = product.product_type === "Combo Product";
   const comboItemCount = getComboItemCount(product);
-  const stock = Number(product.total_stock) || 0;
   const availableStock = getProductStock(product, defaultVariant, defaultVariantSize);
+  const stock = availableStock;
   const rating = Number(product.rating) || 0;
   const isWishlisted = wishlist.some((item) =>
     String(item.product_id ?? item.productId ?? item.id) === String(productId),

@@ -1,12 +1,18 @@
+import { getDefaultProductVariantSelection, getProductStock } from "../../utils/stock.js";
+
 const getDiscountPercent = (product) => {
   const mrp = Number(product.mrp) || 0;
   const price = Number(product.offer_price ?? product.selling_price ?? product.mrp) || 0;
   return mrp > price ? ((mrp - price) / mrp) * 100 : 0;
 };
 
+const hasDefaultVariantStock = (product) => {
+  const { variant, size } = getDefaultProductVariantSelection(product);
+  return getProductStock(product, variant, size) > 0;
+};
+
 const compareStockAvailability = (first, second) =>
-  Number(Number(second.available_stock ?? second.total_stock ?? 0) > 0) -
-  Number(Number(first.available_stock ?? first.total_stock ?? 0) > 0);
+  Number(hasDefaultVariantStock(second)) - Number(hasDefaultVariantStock(first));
 
 export const sortInStockFirst = (products) =>
   [...products].sort(compareStockAvailability);
