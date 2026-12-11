@@ -6,6 +6,7 @@ import api from "../../api";
 import { toast, Toaster } from "react-hot-toast";
 
 import { formatCurrency } from "../../utils/currency";
+import { INDIAN_STATES, INDIAN_UNION_TERRITORIES } from "../../utils/indianStates";
 
 const roundCurrency = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -1081,13 +1082,22 @@ const CreateOrder = () => {
                                         onChange={(e) => setFormData(p => ({ ...p, district: e.target.value }))}
                                         className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-orange-400 focus:ring-4 focus:ring-orange-100/70"
                                     />
-                                    <input
-                                        type="text"
-                                        placeholder="State"
+                                    <select
                                         value={formData.state}
                                         onChange={(e) => setFormData(p => ({ ...p, state: e.target.value }))}
+                                        aria-label="State"
+                                        autoComplete="address-level1"
+                                        required
                                         className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-orange-400 focus:ring-4 focus:ring-orange-100/70"
-                                    />
+                                    >
+                                        <option value="" disabled>Select a state or union territory</option>
+                                        <optgroup label="States">
+                                            {INDIAN_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
+                                        </optgroup>
+                                        <optgroup label="Union territories">
+                                            {INDIAN_UNION_TERRITORIES.map((state) => <option key={state} value={state}>{state}</option>)}
+                                        </optgroup>
+                                    </select>
                                     <input
                                         type="text"
                                         placeholder="Zip Code"
