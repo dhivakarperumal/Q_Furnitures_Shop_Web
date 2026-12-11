@@ -117,6 +117,32 @@ async function ensureForeignKeyParentIds(pool) {
   }
 }
 
+async function ensureCartItemIds(pool) {
+  await ensureForeignKeyParentId(pool, "cart");
+
+  const [zeroIdRows] = await pool.execute(
+    "SELECT id FROM `cart` WHERE id = 0 LIMIT 1",
+  );
+  if (!zeroIdRows.length) return;
+
+  const [nextIdRows] = await pool.execute(
+    "SELECT CAST(COALESCE(MAX(id), 0) + 1 AS CHAR) AS next_id FROM `cart`",
+  );
+  const nextId = nextIdRows[0]?.next_id;
+  if (!nextId) {
+    throw new Error("Could not initialize cart: unable to allocate a valid cart item ID.");
+  }
+
+  const [updateResult] = await pool.execute(
+    "UPDATE `cart` SET id = ? WHERE id = 0",
+    [nextId],
+  );
+  if (Number(updateResult.affectedRows) !== 1) {
+    throw new Error("Could not initialize cart: the zero-ID cart item could not be repaired.");
+  }
+  await pool.query("ALTER TABLE `cart` AUTO_INCREMENT = 1");
+}
+
 function hasUniqueSingleColumnIndex(indexes, columnName) {
   const indexColumns = new Map();
   for (const index of indexes) {
@@ -1147,6 +1173,7 @@ async function initializeDatabase(pool) {
       CONSTRAINT user_cart_combo_fk FOREIGN KEY (combo_id) REFERENCES combos(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  await ensureCartItemIds(pool);
   const [cartColumnRows] = await pool.execute(
     `SELECT COLUMN_NAME, IS_NULLABLE
      FROM INFORMATION_SCHEMA.COLUMNS
