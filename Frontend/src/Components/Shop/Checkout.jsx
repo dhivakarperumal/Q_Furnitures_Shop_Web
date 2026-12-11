@@ -708,20 +708,20 @@ const Checkout = () => {
                       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                         <label className={`${labelClass} sm:col-span-2 lg:col-span-4`}>
                           Street Address *
-                          <textarea className={fieldClass} name="street_address" value={form.street_address} onChange={updateForm} autoComplete="street-address" rows={2} required maxLength={255} />
+                          <textarea className={fieldClass} name="street_address" value={form.street_address} onChange={updateForm} autoComplete="street-address" placeholder="House/flat no., street, and landmark" rows={2} required maxLength={255} />
                         </label>
                         <label className={labelClass}>
                           City *
-                          <input className={fieldClass} name="city" value={form.city} onChange={updateForm} autoComplete="address-level2" required maxLength={191} />
+                          <input className={fieldClass} name="city" value={form.city} onChange={updateForm} autoComplete="address-level2" placeholder="e.g. Chennai" required maxLength={191} />
                         </label>
                         <label className={labelClass}>
                           District
-                          <input className={fieldClass} name="district" value={form.district} onChange={updateForm} maxLength={191} />
+                          <input className={fieldClass} name="district" value={form.district} onChange={updateForm} placeholder="e.g. Chennai" maxLength={191} />
                         </label>
                         <label className={labelClass}>
                           State *
                           <select className={fieldClass} name="state" value={form.state} onChange={updateForm} autoComplete="address-level1" required>
-                            <option value="" disabled>Select a state or union territory</option>
+                            <option value="" disabled>Select state / UT</option>
                             <optgroup label="States">
                               {INDIAN_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
                             </optgroup>
@@ -732,7 +732,7 @@ const Checkout = () => {
                         </label>
                         <label className={labelClass}>
                           PIN Code *
-                          <input className={fieldClass} name="zip_code" value={form.zip_code} onChange={updateForm} autoComplete="postal-code" required maxLength={32} />
+                          <input className={fieldClass} name="zip_code" value={form.zip_code} onChange={updateForm} autoComplete="postal-code" placeholder="e.g. 600001" required maxLength={32} />
                         </label>
                         <label className={`${labelClass} sm:col-span-2 lg:col-span-2`}>
                           Country *
