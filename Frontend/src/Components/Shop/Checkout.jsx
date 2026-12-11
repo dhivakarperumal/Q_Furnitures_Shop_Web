@@ -881,17 +881,6 @@ const Checkout = () => {
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
-                            onClick={calculateDeliveryFromAddress}
-                            disabled={calculatingDelivery || locating || submitting}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-[#ef7412]/50 px-3 py-1.5 text-xs font-bold text-[#ef7412] transition hover:bg-[#fff7ef] disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {calculatingDelivery
-                              ? <LoaderCircle className="animate-spin" size={14} />
-                              : <Truck size={14} />}
-                            {calculatingDelivery ? "Calculating..." : "Calculate Delivery Charge"}
-                          </button>
-                          <button
-                            type="button"
                             onClick={useCurrentLocation}
                             disabled={locating || calculatingDelivery || submitting}
                             className="inline-flex items-center gap-1.5 rounded-full border border-[#ef7412]/50 px-3 py-1.5 text-xs font-bold text-[#ef7412] transition hover:bg-[#fff7ef] disabled:cursor-not-allowed disabled:opacity-60"
@@ -934,6 +923,19 @@ const Checkout = () => {
                           Country *
                           <input className={fieldClass} name="country" value={form.country} onChange={updateForm} autoComplete="country-name" required maxLength={191} disabled={calculatingDelivery} />
                         </label>
+                        <div className="flex items-end justify-end sm:col-span-2 lg:col-span-2">
+                          <button
+                            type="button"
+                            onClick={calculateDeliveryFromAddress}
+                            disabled={calculatingDelivery || locating || submitting}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#ef7412]/50 px-3 py-1.5 text-xs font-bold text-[#ef7412] transition hover:bg-[#fff7ef] disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {calculatingDelivery
+                              ? <LoaderCircle className="animate-spin" size={14} />
+                              : <Truck size={14} />}
+                            {calculatingDelivery ? "Calculating..." : "Calculate Delivery Charge"}
+                          </button>
+                        </div>
                       </div>
                     </section>
                   )}
