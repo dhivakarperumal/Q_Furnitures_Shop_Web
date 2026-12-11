@@ -54,21 +54,21 @@ export default function AddDealerModal({ isOpen, onClose, onSuccess, dealer = nu
         }
     };
 
-    const inputClass = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-primary";
+    const inputClass = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none placeholder:text-gray-400 focus:border-primary";
     const fields = [
-        ["name", "Dealer name *", true],
-        ["company_name", "Company name", false],
-        ["contact_person", "Contact person", false],
-        ["mobile", "Mobile number *", true],
-        ["whatsapp", "WhatsApp", false],
-        ["email", "Email", false],
-        ["gstin", "GSTIN", false],
-        ["pan", "PAN", false],
-        ["dealer_category", "Dealer category", false],
-        ["city", "City", false],
-        ["district", "District", false],
-        ["state", "State", false],
-        ["pincode", "PIN code", false],
+        ["name", "Dealer name *", true, "e.g. Royal Furniture House"],
+        ["company_name", "Company name", false, "e.g. Royal Furnishings Pvt Ltd"],
+        ["contact_person", "Contact person", false, "e.g. Arun Kumar"],
+        ["mobile", "Mobile number *", true, "e.g. 9876543210"],
+        ["whatsapp", "WhatsApp", false, "e.g. 9876543210"],
+        ["email", "Email", false, "e.g. contact@royalfurniture.in"],
+        ["gstin", "GSTIN", false, "e.g. 33ABCDE1234F1Z5"],
+        ["pan", "PAN", false, "e.g. ABCDE1234F"],
+        ["dealer_category", "Dealer category", false, "e.g. Wholesale, Retail"],
+        ["city", "City", false, "e.g. Chennai"],
+        ["district", "District", false, "e.g. Chennai"],
+        ["state", "State", false, "e.g. Tamil Nadu"],
+        ["pincode", "PIN code", false, "e.g. 600001"],
         ["opening_balance", "Opening balance (₹)", false],
         ["credit_limit", "Credit limit (₹)", false],
         ["payment_terms", "Payment terms", false],
@@ -84,7 +84,7 @@ export default function AddDealerModal({ isOpen, onClose, onSuccess, dealer = nu
                 <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
                     <div className="flex-1 space-y-6 overflow-y-auto p-6">
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        {fields.map(([name, label, required]) => (
+                        {fields.map(([name, label, required, placeholder]) => (
                             <label key={name} className="space-y-1 text-xs font-bold text-slate-600">
                                 {label}
                                 <input
@@ -92,6 +92,7 @@ export default function AddDealerModal({ isOpen, onClose, onSuccess, dealer = nu
                                     min={["opening_balance", "credit_limit"].includes(name) ? "0" : undefined}
                                     step={["opening_balance", "credit_limit"].includes(name) ? "0.01" : undefined}
                                     required={required}
+                                    placeholder={placeholder}
                                     value={form[name] ?? ""}
                                     onChange={(event) => set(name, event.target.value)}
                                     className={`${inputClass} focus:ring-2 focus:ring-orange-500/20`}
@@ -111,13 +112,13 @@ export default function AddDealerModal({ isOpen, onClose, onSuccess, dealer = nu
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <label className="space-y-1 text-xs font-bold text-slate-600">Billing address
-                            <textarea rows="3" value={form.billing_address ?? ""} onChange={(event) => set("billing_address", event.target.value)} className={`${inputClass} focus:ring-2 focus:ring-orange-500/20`} />
+                            <textarea rows="3" placeholder="e.g. No. 12, Anna Salai, Chennai" value={form.billing_address ?? ""} onChange={(event) => set("billing_address", event.target.value)} className={`${inputClass} focus:ring-2 focus:ring-orange-500/20`} />
                         </label>
                         <label className="space-y-1 text-xs font-bold text-slate-600">Shipping address
-                            <textarea rows="3" value={form.shipping_address ?? ""} onChange={(event) => set("shipping_address", event.target.value)} className={`${inputClass} focus:ring-2 focus:ring-orange-500/20`} />
+                            <textarea rows="3" placeholder="e.g. Warehouse, Ambattur, Chennai" value={form.shipping_address ?? ""} onChange={(event) => set("shipping_address", event.target.value)} className={`${inputClass} focus:ring-2 focus:ring-orange-500/20`} />
                         </label>
                         <label className="space-y-1 text-xs font-bold text-slate-600 sm:col-span-2">Notes
-                            <textarea rows="2" value={form.notes ?? ""} onChange={(event) => set("notes", event.target.value)} className={`${inputClass} focus:ring-2 focus:ring-orange-500/20`} />
+                            <textarea rows="2" placeholder="e.g. Preferred delivery time or additional details" value={form.notes ?? ""} onChange={(event) => set("notes", event.target.value)} className={`${inputClass} focus:ring-2 focus:ring-orange-500/20`} />
                         </label>
                     </div>
                     </div>
