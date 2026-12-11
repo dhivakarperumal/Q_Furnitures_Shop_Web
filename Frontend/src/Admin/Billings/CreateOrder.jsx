@@ -9,6 +9,10 @@ import { formatCurrency } from "../../utils/currency";
 import { INDIAN_STATES, INDIAN_UNION_TERRITORIES } from "../../utils/indianStates";
 
 const roundCurrency = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+const INDIAN_STATE_OPTIONS = [
+    ...INDIAN_STATES.map((state) => ({ value: state, label: state, group: "States" })),
+    ...INDIAN_UNION_TERRITORIES.map((state) => ({ value: state, label: state, group: "Union territories" })),
+];
 
 function parseArray(value) {
     if (Array.isArray(value)) return value;
@@ -40,6 +44,7 @@ function calculateOrderTotals(items, discountType, discountValue, gstRate) {
 
 function MachDropdown({ value, options, onChange, ariaLabel }) {
     const [open, setOpen] = useState(false);
+    const [openUpwards, setOpenUpwards] = useState(false);
     const dropdownRef = useRef(null);
 
     useEffect(() => {
@@ -65,6 +70,36 @@ function MachDropdown({ value, options, onChange, ariaLabel }) {
         setOpen(false);
     };
 
+    const toggleDropdown = () => {
+        if (open) {
+            setOpen(false);
+            return;
+        }
+
+        const bounds = dropdownRef.current?.getBoundingClientRect();
+        if (bounds) {
+            let visibleTop = 0;
+            let visibleBottom = window.innerHeight;
+            let ancestor = dropdownRef.current?.parentElement;
+            while (ancestor && ancestor !== document.body) {
+                const overflowY = window.getComputedStyle(ancestor).overflowY;
+                if (["auto", "scroll", "hidden", "clip"].includes(overflowY)) {
+                    const ancestorBounds = ancestor.getBoundingClientRect();
+                    visibleTop = Math.max(visibleTop, ancestorBounds.top);
+                    visibleBottom = Math.min(visibleBottom, ancestorBounds.bottom);
+                }
+                ancestor = ancestor.parentElement;
+            }
+
+            const groupCount = new Set(options.map((option) => option.group).filter(Boolean)).size;
+            const menuHeight = Math.min(256, options.length * 40 + groupCount * 24 + 12);
+            const spaceBelow = Math.max(0, visibleBottom - bounds.bottom);
+            const spaceAbove = Math.max(0, bounds.top - visibleTop);
+            setOpenUpwards(spaceBelow < menuHeight + 6 && spaceAbove > spaceBelow);
+        }
+        setOpen(true);
+    };
+
     return (
         <div ref={dropdownRef} className="relative">
             <button
@@ -73,7 +108,7 @@ function MachDropdown({ value, options, onChange, ariaLabel }) {
                 aria-label={ariaLabel}
                 aria-expanded={open}
                 aria-haspopup="listbox"
-                onClick={() => setOpen((current) => !current)}
+                onClick={toggleDropdown}
                 className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm outline-none transition hover:border-orange-300 focus:border-orange-400 focus:ring-4 focus:ring-orange-100/70"
             >
                 <span>{value}</span>
@@ -84,26 +119,34 @@ function MachDropdown({ value, options, onChange, ariaLabel }) {
                 <div
                     role="listbox"
                     aria-label={ariaLabel}
-                    className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 overflow-hidden rounded-xl border border-orange-100 bg-white p-1.5 shadow-[0_12px_30px_rgba(62,38,20,0.16)]"
+                    className={`absolute left-0 right-0 z-50 max-h-64 overflow-y-auto rounded-xl border border-orange-100 bg-white p-1.5 shadow-[0_12px_30px_rgba(62,38,20,0.16)] ${
+                        openUpwards ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"
+                    }`}
                 >
-                    {options.map((option) => {
+                    {options.map((option, index) => {
                         const selected = option.value === value;
                         return (
-                            <button
-                                type="button"
-                                role="option"
-                                aria-selected={selected}
-                                key={option.value}
-                                onClick={() => chooseOption(option.value)}
-                                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${
-                                    selected
-                                        ? "bg-orange-50 font-bold text-orange-800"
-                                        : "font-medium text-slate-600 hover:bg-orange-50/70 hover:text-orange-800"
-                                }`}
-                            >
-                                <span>{option.label}</span>
-                                {selected && <FiCheckCircle className="shrink-0 text-orange-600" size={16} />}
-                            </button>
+                            <React.Fragment key={option.value}>
+                                {option.group && (index === 0 || options[index - 1].group !== option.group) && (
+                                    <p className="px-3 pb-1 pt-2 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                                        {option.group}
+                                    </p>
+                                )}
+                                <button
+                                    type="button"
+                                    role="option"
+                                    aria-selected={selected}
+                                    onClick={() => chooseOption(option.value)}
+                                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${
+                                        selected
+                                            ? "bg-orange-50 font-bold text-orange-800"
+                                            : "font-medium text-slate-600 hover:bg-orange-50/70 hover:text-orange-800"
+                                    }`}
+                                >
+                                    <span>{option.label}</span>
+                                    {selected && <FiCheckCircle className="shrink-0 text-orange-600" size={16} />}
+                                </button>
+                            </React.Fragment>
                         );
                     })}
                 </div>
@@ -1082,22 +1125,12 @@ const CreateOrder = () => {
                                         onChange={(e) => setFormData(p => ({ ...p, district: e.target.value }))}
                                         className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-orange-400 focus:ring-4 focus:ring-orange-100/70"
                                     />
-                                    <select
-                                        value={formData.state}
-                                        onChange={(e) => setFormData(p => ({ ...p, state: e.target.value }))}
-                                        aria-label="State"
-                                        autoComplete="address-level1"
-                                        required
-                                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-orange-400 focus:ring-4 focus:ring-orange-100/70"
-                                    >
-                                        <option value="" disabled>Select a state or union territory</option>
-                                        <optgroup label="States">
-                                            {INDIAN_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
-                                        </optgroup>
-                                        <optgroup label="Union territories">
-                                            {INDIAN_UNION_TERRITORIES.map((state) => <option key={state} value={state}>{state}</option>)}
-                                        </optgroup>
-                                    </select>
+                                    <MachDropdown
+                                        value={formData.state || "Select a state or union territory"}
+                                        onChange={(value) => setFormData((previous) => ({ ...previous, state: value }))}
+                                        ariaLabel="State"
+                                        options={INDIAN_STATE_OPTIONS}
+                                    />
                                     <input
                                         type="text"
                                         placeholder="Zip Code"
