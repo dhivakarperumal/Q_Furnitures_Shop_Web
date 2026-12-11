@@ -299,12 +299,19 @@ export default function Settings() {
   const navigate = useNavigate();
   const [activeSection, setActiveSection] = useState(null);
   const [settings, setSettings] = useState(INITIAL_SETTINGS);
+  const [savedTaxSettings, setSavedTaxSettings] = useState(null);
   const [taxSettingsLoading, setTaxSettingsLoading] = useState(true);
   const [taxSettingsLoaded, setTaxSettingsLoaded] = useState(false);
   const [taxSettingsSaving, setTaxSettingsSaving] = useState(false);
   const [taxSettingsError, setTaxSettingsError] = useState("");
   const [taxSettingsLoadKey, setTaxSettingsLoadKey] = useState(0);
   const activeSectionData = SETTINGS_SECTIONS.find((section) => section.id === activeSection);
+  const currentGstRate = Number(String(settings.gstRate).replace("%", "").trim());
+  const taxSettingsDirty = savedTaxSettings !== null && (
+    settings.gstEnabled !== savedTaxSettings.gstEnabled ||
+    currentGstRate !== savedTaxSettings.gstRate ||
+    settings.taxMode !== savedTaxSettings.taxMode
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -321,6 +328,11 @@ export default function Settings() {
         gstRate: `${gstRate}%`,
         taxMode: data.tax_mode,
       }));
+      setSavedTaxSettings({
+        gstEnabled: data.gst_enabled,
+        gstRate,
+        taxMode: data.tax_mode,
+      });
       setTaxSettingsLoaded(true);
     }).catch((error) => {
       if (cancelled) return;
@@ -359,12 +371,16 @@ export default function Settings() {
           !["Tax Exclusive", "Tax Inclusive"].includes(data?.tax_mode)) {
         throw new Error("The saved GST settings response was invalid.");
       }
-      setSettings((current) => ({
-        ...current,
+      const savedSettings = {
         gstEnabled: data.gst_enabled,
         gstRate: `${savedRate}%`,
         taxMode: data.tax_mode,
+      };
+      setSettings((current) => ({
+        ...current,
+        ...savedSettings,
       }));
+      setSavedTaxSettings({ ...savedSettings, gstRate: savedRate });
       toast.success("GST settings saved.");
     } catch (error) {
       const message = error.response?.data?.message || error.message || "Unable to save GST settings.";
@@ -449,6 +465,7 @@ export default function Settings() {
               <button type="button" onClick={() => {
                 setTaxSettingsLoading(true);
                 setTaxSettingsLoaded(false);
+                setSavedTaxSettings(null);
                 setTaxSettingsError("");
                 setTaxSettingsLoadKey((key) => key + 1);
               }} className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-red-700 shadow-sm hover:bg-red-100">
@@ -474,7 +491,7 @@ export default function Settings() {
                 <p className="text-sm font-bold text-slate-700">GST status, default rate, and calculation mode are saved to the server.</p>
                 {taxSettingsError && <p role="alert" className="mt-1 text-sm font-semibold text-red-600">{taxSettingsError}</p>}
               </div>
-              <button type="button" onClick={saveTaxSettings} disabled={taxSettingsSaving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-primary to-primary-dark px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">
+              <button type="button" onClick={saveTaxSettings} disabled={taxSettingsSaving || !taxSettingsDirty} className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-primary to-primary-dark px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">
                 {taxSettingsSaving ? "Saving..." : "Save GST settings"}
               </button>
             </div>
