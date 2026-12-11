@@ -52,6 +52,7 @@ const HomeCategories = () => {
   const [error, setError] = useState("");
   const [showAll, setShowAll] = useState(false);
   const sliderRef = useRef(null);
+  const isSliderHovered = useRef(false);
 
   const requestCategories = useCallback(async () => {
     const response = await api.get("/categories");
@@ -90,6 +91,8 @@ const HomeCategories = () => {
     if (showAll || !slider || loading || error || categories.length < 2) return undefined;
 
     const intervalId = window.setInterval(() => {
+      if (isSliderHovered.current) return;
+
       const maxScroll = slider.scrollWidth - slider.clientWidth;
       if (maxScroll <= 0) return;
 
@@ -171,6 +174,8 @@ const HomeCategories = () => {
           <div
             id="home-categories-list"
             ref={showAll ? null : sliderRef}
+            onMouseEnter={() => { isSliderHovered.current = true; }}
+            onMouseLeave={() => { isSliderHovered.current = false; }}
             className={showAll
               ? "grid grid-cols-2 gap-3 pb-2 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6 xl:grid-cols-8"
               : "flex snap-x snap-mandatory justify-start gap-3 overflow-x-auto scroll-smooth pb-2 sm:gap-4"}
@@ -188,7 +193,7 @@ const HomeCategories = () => {
                 >
                   <Link
                     to={`/shop?category=${encodeURIComponent(category.name)}`}
-                    className="group block rounded-[2rem] border border-white/80 bg-gradient-to-b from-[#fff2e7] to-[#ffe2ca] px-2 pb-4 pt-3 shadow-[0_10px_28px_rgba(216,120,54,0.10)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_14px_32px_rgba(216,120,54,0.18)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e87500]"
+                    className="group block rounded-[2rem] border border-white/80 bg-gradient-to-b from-[#fff2e7] to-[#ffe2ca] px-2 pb-4 pt-3 shadow-[0_10px_28px_rgba(216,120,54,0.10)] transition duration-300 hover:shadow-[0_14px_32px_rgba(216,120,54,0.18)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e87500]"
                   >
                     <div className="relative mx-auto aspect-square w-[82%] rounded-full border-[5px] border-white bg-[#fff7ee] p-1 shadow-[0_5px_14px_rgba(227,139,78,0.16)]">
                       <div className="h-full w-full overflow-hidden rounded-full">
@@ -197,7 +202,7 @@ const HomeCategories = () => {
                             src={image}
                             alt=""
                             loading="lazy"
-                            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                            className="h-full w-full object-cover"
                           />
                         ) : (
                           <div className="flex h-full items-center justify-center text-[#a38365]">
