@@ -118,29 +118,25 @@ async function ensureForeignKeyParentIds(pool) {
 }
 
 async function ensureCartItemIds(pool) {
+  const [maxIdRows] = await pool.execute(
+    "SELECT CAST(COALESCE(MAX(id), 0) AS CHAR) AS max_id FROM `cart`",
+  );
+  let nextId = BigInt(maxIdRows[0].max_id || "0") + 1n;
+  let repairedZeroIds = false;
+  while (true) {
+    const [updateResult] = await pool.execute(
+      "UPDATE `cart` SET id = ? WHERE id = 0 LIMIT 1",
+      [nextId.toString()],
+    );
+    if (Number(updateResult.affectedRows) === 0) break;
+    repairedZeroIds = true;
+    nextId += 1n;
+  }
+
   await ensureForeignKeyParentId(pool, "cart");
-
-  const [zeroIdRows] = await pool.execute(
-    "SELECT id FROM `cart` WHERE id = 0 LIMIT 1",
-  );
-  if (!zeroIdRows.length) return;
-
-  const [nextIdRows] = await pool.execute(
-    "SELECT CAST(COALESCE(MAX(id), 0) + 1 AS CHAR) AS next_id FROM `cart`",
-  );
-  const nextId = nextIdRows[0]?.next_id;
-  if (!nextId) {
-    throw new Error("Could not initialize cart: unable to allocate a valid cart item ID.");
+  if (repairedZeroIds) {
+    await pool.query("ALTER TABLE `cart` AUTO_INCREMENT = 1");
   }
-
-  const [updateResult] = await pool.execute(
-    "UPDATE `cart` SET id = ? WHERE id = 0",
-    [nextId],
-  );
-  if (Number(updateResult.affectedRows) !== 1) {
-    throw new Error("Could not initialize cart: the zero-ID cart item could not be repaired.");
-  }
-  await pool.query("ALTER TABLE `cart` AUTO_INCREMENT = 1");
 }
 
 function hasUniqueSingleColumnIndex(indexes, columnName) {
