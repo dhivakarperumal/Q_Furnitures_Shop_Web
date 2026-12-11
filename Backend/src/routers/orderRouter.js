@@ -2,6 +2,7 @@ const express = require("express");
 const { requireAuthentication, requireAdmin } = require("../middleware/auth");
 const crypto = require("node:crypto");
 const { calculateCartTotals, normalizeOrder } = require("../modules/orderService");
+const { calculateDeliveryCharge } = require("../modules/storeDeliverySettingsService");
 
 function checkoutItems(cartItems) {
   return cartItems.map((item) => ({
@@ -17,7 +18,7 @@ function checkoutItems(cartItems) {
   }));
 }
 
-function checkoutPayload(body, userId, cartItems, paymentMethod, taxSettings, coupon = null) {
+function checkoutPayload(body, userId, cartItems, paymentMethod, taxSettings, coupon = null, delivery = null) {
   return {
     ...body,
     user_id: userId,
@@ -29,9 +30,28 @@ function checkoutPayload(body, userId, cartItems, paymentMethod, taxSettings, co
     coupon_code: coupon?.code || null,
     gst_rate: taxSettings.gst_rate,
     tax_mode: taxSettings.tax_mode,
+    delivery_charge: delivery?.delivery_charge || 0,
+    delivery_distance_km: delivery?.delivery_distance_km ?? null,
+    express_delivery: delivery?.express_delivery || false,
     payment_method: paymentMethod,
     items: checkoutItems(cartItems),
   };
+}
+
+function getDeliveryFingerprint(body) {
+  const fields = [
+    body.fulfillment_type || "Delivery",
+    body.express_delivery === true,
+    body.delivery_latitude ?? "",
+    body.delivery_longitude ?? "",
+    body.street_address || body.address || "",
+    body.city || "",
+    body.district || "",
+    body.state || "",
+    body.country || "",
+    body.zip_code || "",
+  ].map((value) => String(value).trim());
+  return crypto.createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
 
 function getCartFingerprint(cartItems) {
@@ -96,7 +116,14 @@ function couponFromPaymentOrder(gatewayOrder) {
   };
 }
 
-function createOrderRouter(orderService, cartService, razorpayService, taxSettingsService, couponService) {
+function createOrderRouter(
+  orderService,
+  cartService,
+  razorpayService,
+  taxSettingsService,
+  couponService,
+  deliverySettingsService,
+) {
   const router = express.Router();
   const requireAdminAccess = [requireAuthentication, requireAdmin];
 
@@ -116,6 +143,24 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
       throw error;
     }
     return couponService.applyForCheckout(code, request.auth.user_id, cartItems);
+  }
+
+  async function getDeliveryPricing(body, cartItems, coupon) {
+    const settings = await deliverySettingsService.getSettings();
+    const { subtotal } = calculateCartTotals(
+      cartItems,
+      0,
+      "Tax Exclusive",
+      Number(coupon?.discount_amount || 0),
+    );
+    return calculateDeliveryCharge(settings, {
+      fulfillmentType: body.fulfillment_type == null ? "Delivery" : body.fulfillment_type,
+      subtotal,
+      discountAmount: Number(coupon?.discount_amount || 0),
+      expressDelivery: body.express_delivery === true,
+      latitude: body.delivery_latitude,
+      longitude: body.delivery_longitude,
+    });
   }
 
   function stripCheckoutMode(body) {
@@ -139,6 +184,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
 
       const coupon = await getAppliedCoupon(request, cartItems);
       const taxSettings = await taxSettingsService.getSettings();
+      const delivery = await getDeliveryPricing(request.body, cartItems, coupon);
       const orderData = checkoutPayload(
         stripCheckoutMode(request.body),
         request.auth.user_id,
@@ -149,6 +195,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
           tax_mode: taxSettings.tax_mode,
         },
         coupon,
+        delivery,
       );
       normalizeOrder(orderData);
       const order = await orderService.create(orderData, {
@@ -211,6 +258,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
         gst_rate: taxSettings.gst_enabled ? taxSettings.gst_rate : 0,
         tax_mode: taxSettings.tax_mode,
       };
+      const delivery = await getDeliveryPricing(request.body, cartItems, coupon);
       const orderData = checkoutPayload(
         stripCheckoutMode(request.body),
         request.auth.user_id,
@@ -218,6 +266,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
         "Online",
         appliedTaxSettings,
         coupon,
+        delivery,
       );
       normalizeOrder(orderData);
       const totals = calculateCartTotals(
@@ -225,6 +274,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
         appliedTaxSettings.gst_rate,
         appliedTaxSettings.tax_mode,
         Number(coupon?.discount_amount || 0),
+        delivery.delivery_charge,
       );
       const amount = Math.round(totals.totalAmount * 100);
       if (amount < 100) {
@@ -242,6 +292,12 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
         coupon_discount_amount: coupon ? String(coupon.discount_amount) : "0",
         coupon_discount_type: coupon?.discount_type || "",
         coupon_discount_value: coupon ? String(coupon.discount_value) : "0",
+        delivery_charge: String(delivery.delivery_charge),
+        delivery_distance_km: delivery.delivery_distance_km == null
+          ? ""
+          : String(delivery.delivery_distance_km),
+        express_delivery: delivery.express_delivery ? "1" : "0",
+        delivery_hash: getDeliveryFingerprint(request.body),
       });
 
       return response.status(201).json({
@@ -289,6 +345,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
       let coupon = null;
       let appliedTaxSettings;
       let fulfillmentType;
+      let verifiedDelivery;
       const { payment, order: gatewayOrder } = await razorpayService.verifyPayment({
         orderId: request.body.razorpay_order_id,
         paymentId,
@@ -304,20 +361,36 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
           const gstRate = Number(gatewayOrder.notes?.gst_rate);
           const taxMode = gatewayOrder.notes?.tax_mode;
           const paymentFulfillmentType = gatewayOrder.notes?.fulfillment_type;
+          const deliveryCharge = Number(gatewayOrder.notes?.delivery_charge);
+          const deliveryDistance = gatewayOrder.notes?.delivery_distance_km === ""
+            ? null
+            : Number(gatewayOrder.notes?.delivery_distance_km);
+          const expressDelivery = gatewayOrder.notes?.express_delivery === "1";
           if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100 ||
               !["Tax Exclusive", "Tax Inclusive"].includes(taxMode) ||
-              !["Delivery", "Pickup"].includes(paymentFulfillmentType)) {
-            const error = new Error("The payment order has invalid tax settings. Please contact support.");
+              !["Delivery", "Pickup"].includes(paymentFulfillmentType) ||
+              !Number.isFinite(deliveryCharge) || deliveryCharge < 0 ||
+              (deliveryDistance != null &&
+                (!Number.isFinite(deliveryDistance) || deliveryDistance < 0 || deliveryDistance > 20015)) ||
+              !["0", "1"].includes(gatewayOrder.notes?.express_delivery) ||
+              gatewayOrder.notes?.delivery_hash !== getDeliveryFingerprint(request.body)) {
+            const error = new Error("The payment order has invalid tax or delivery settings. Please contact support.");
             error.status = 409;
             throw error;
           }
           appliedTaxSettings = { gst_rate: gstRate, tax_mode: taxMode };
           fulfillmentType = paymentFulfillmentType;
+          verifiedDelivery = {
+            delivery_charge: deliveryCharge,
+            delivery_distance_km: deliveryDistance,
+            express_delivery: expressDelivery,
+          };
           const totals = calculateCartTotals(
             cartItems,
             gstRate,
             taxMode,
             Number(coupon?.discount_amount || 0),
+            deliveryCharge,
           );
           return Math.round(totals.totalAmount * 100);
         },
@@ -335,6 +408,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
         "Online",
         appliedTaxSettings,
         coupon,
+        verifiedDelivery,
       );
       normalizeOrder(orderData);
       const paymentMethod = ["upi", "card"].includes(String(payment.method).toLowerCase())

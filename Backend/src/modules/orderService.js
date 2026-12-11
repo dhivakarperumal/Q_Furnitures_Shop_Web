@@ -93,7 +93,13 @@ function calculateOrderAmounts(
   };
 }
 
-function calculateCartTotals(items, gstRate = 3, taxMode = "Tax Exclusive", discountAmount = 0) {
+function calculateCartTotals(
+  items,
+  gstRate = 3,
+  taxMode = "Tax Exclusive",
+  discountAmount = 0,
+  deliveryCharge = 0,
+) {
   if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
     throw requestError(400, "Add between 1 and 100 cart items.");
   }
@@ -108,9 +114,11 @@ function calculateCartTotals(items, gstRate = 3, taxMode = "Tax Exclusive", disc
     return roundCurrency(total + roundCurrency(price * quantity));
   }, 0);
 
+  const totals = calculateOrderAmounts(subtotal, "fixed", discountAmount, gstRate, taxMode);
   return {
     subtotal,
-    ...calculateOrderAmounts(subtotal, "fixed", discountAmount, gstRate, taxMode),
+    ...totals,
+    totalAmount: roundCurrency(totals.totalAmount + readAmount(deliveryCharge, "Delivery charge")),
   };
 }
 
@@ -148,6 +156,17 @@ function normalizeOrder(body) {
   const taxMode = readText(body.tax_mode, "Tax mode", { fallback: "Tax Exclusive", max: 20 });
   if (!["Tax Exclusive", "Tax Inclusive"].includes(taxMode)) {
     throw requestError(400, "Tax mode must be Tax Exclusive or Tax Inclusive.");
+  }
+  const deliveryCharge = readAmount(body.delivery_charge, "Delivery charge");
+  const deliveryDistanceKm = body.delivery_distance_km == null || body.delivery_distance_km === ""
+    ? null
+    : readAmount(body.delivery_distance_km, "Delivery distance", { max: 20015 });
+  const expressDelivery = body.express_delivery == null ? false : body.express_delivery;
+  if (typeof expressDelivery !== "boolean") {
+    throw requestError(400, "Express delivery must be true or false.");
+  }
+  if (!requiresDeliveryAddress && (deliveryCharge > 0 || deliveryDistanceKm != null || expressDelivery)) {
+    throw requestError(400, "Pickup orders cannot include delivery charges.");
   }
 
   const status = readText(body.status, "Order status", { fallback: "Order Placed" });
@@ -243,6 +262,9 @@ function normalizeOrder(body) {
     couponCode,
     gstRate,
     taxMode,
+    deliveryCharge: requiresDeliveryAddress ? deliveryCharge : 0,
+    deliveryDistanceKm: requiresDeliveryAddress ? deliveryDistanceKm : null,
+    expressDelivery: requiresDeliveryAddress && expressDelivery,
     status,
     items,
   };
@@ -367,6 +389,9 @@ function mapOrder(row, address, items) {
     coupon_code: row.coupon_code || null,
     gst_rate: Number(row.gst_rate || 0),
     gst_amount: Number(row.gst_amount || 0),
+    delivery_charge: Number(row.delivery_charge || 0),
+    delivery_distance_km: row.delivery_distance_km == null ? null : Number(row.delivery_distance_km),
+    express_delivery: Boolean(Number(row.express_delivery)),
     items,
   };
 }
@@ -691,7 +716,11 @@ function createOrderService(pool) {
           couponDiscountAmount = Number(coupon.discount_amount);
         }
 
-        const { discountAmount, gstAmount, totalAmount } = calculateOrderAmounts(
+        const {
+          discountAmount,
+          gstAmount,
+          totalAmount: totalBeforeDelivery,
+        } = calculateOrderAmounts(
           subtotal,
           order.discountType,
           order.discountValue,
@@ -699,13 +728,15 @@ function createOrderService(pool) {
           order.taxMode,
           couponDiscountAmount,
         );
+        const totalAmount = roundCurrency(totalBeforeDelivery + order.deliveryCharge);
 
         const [result] = await connection.execute(
           `INSERT INTO orders
            (user_id, customer_name, customer_email, customer_phone, order_type, fulfillment_type, payment_method,
             payment_status, status, subtotal, discount_type, discount_value, discount_amount, coupon_code,
-             gst_rate, tax_mode, gst_amount, total_amount, razorpay_order_id, razorpay_payment_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             gst_rate, tax_mode, gst_amount, delivery_charge, delivery_distance_km, express_delivery,
+             total_amount, razorpay_order_id, razorpay_payment_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             order.userId,
             order.customerName,
@@ -724,6 +755,9 @@ function createOrderService(pool) {
             order.gstRate,
             order.taxMode,
             gstAmount,
+            order.deliveryCharge,
+            order.deliveryDistanceKm,
+            order.expressDelivery ? 1 : 0,
             totalAmount,
             options.razorpayOrderId || null,
             options.razorpayPaymentId || null,
@@ -806,6 +840,9 @@ function createOrderService(pool) {
           gst_rate: order.gstRate,
           tax_mode: order.taxMode,
           gst_amount: gstAmount,
+          delivery_charge: order.deliveryCharge,
+          delivery_distance_km: order.deliveryDistanceKm,
+          express_delivery: order.expressDelivery,
           total_amount: totalAmount,
           razorpay_order_id: options.razorpayOrderId || null,
           razorpay_payment_id: options.razorpayPaymentId || null,

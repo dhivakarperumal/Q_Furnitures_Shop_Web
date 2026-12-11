@@ -138,8 +138,6 @@ const SETTINGS_SECTIONS = [
       { name: "country", label: "Country" },
       { name: "zipCode", label: "Postal code" },
       { name: "gstin", label: "GSTIN" },
-      { name: "latitude", label: "Latitude", type: "number", step: "any" },
-      { name: "longitude", label: "Longitude", type: "number", step: "any" },
     ],
   },
   {
@@ -163,6 +161,8 @@ const SETTINGS_SECTIONS = [
       { name: "freeDeliveryMinimum", label: "Free delivery minimum (₹)", type: "number", min: 0, step: "0.01" },
       { name: "perKmCharge", label: "Charge per kilometre (₹)", type: "number", min: 0, step: "0.01" },
       { name: "maxDeliveryDistance", label: "Maximum delivery distance (km)", type: "number", min: 0, step: "0.1" },
+      { name: "latitude", label: "Store location latitude", type: "number", min: -90, max: 90, step: "any" },
+      { name: "longitude", label: "Store location longitude", type: "number", min: -180, max: 180, step: "any" },
       { name: "deliveryArea", label: "Delivery service area", type: "select", options: ["Local", "City", "Custom radius"] },
       { name: "expressDelivery", label: "Offer express delivery", type: "toggle" },
       { name: "expressCharge", label: "Express delivery charge (₹)", type: "number", min: 0, step: "0.01" },
@@ -170,6 +170,73 @@ const SETTINGS_SECTIONS = [
     ],
   },
 ];
+
+const DELIVERY_SETTING_KEYS = [
+  "baseDeliveryCharge",
+  "freeDeliveryMinimum",
+  "perKmCharge",
+  "maxDeliveryDistance",
+  "latitude",
+  "longitude",
+  "deliveryArea",
+  "expressDelivery",
+  "expressCharge",
+  "estimatedDelivery",
+];
+
+function mapDeliverySettings(data) {
+  const numericValues = [
+    data?.base_delivery_charge,
+    data?.free_delivery_minimum,
+    data?.per_km_charge,
+    data?.max_delivery_distance,
+    data?.express_charge,
+  ].map(Number);
+  if (
+    numericValues.some((value) => !Number.isFinite(value) || value < 0) ||
+    typeof data?.express_delivery !== "boolean" ||
+    typeof data?.estimated_delivery !== "string" ||
+    !["Local", "City", "Custom radius"].includes(data?.delivery_area)
+  ) {
+    throw new Error("The delivery settings response was invalid.");
+  }
+  const latitude = data.store_latitude == null ? "" : Number(data.store_latitude);
+  const longitude = data.store_longitude == null ? "" : Number(data.store_longitude);
+  if (
+    (latitude !== "" && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) ||
+    (longitude !== "" && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) ||
+    ((latitude === "") !== (longitude === ""))
+  ) {
+    throw new Error("The saved store coordinates were invalid.");
+  }
+  return {
+    baseDeliveryCharge: String(numericValues[0]),
+    freeDeliveryMinimum: String(numericValues[1]),
+    perKmCharge: String(numericValues[2]),
+    maxDeliveryDistance: String(numericValues[3]),
+    latitude: latitude === "" ? "" : String(latitude),
+    longitude: longitude === "" ? "" : String(longitude),
+    deliveryArea: data.delivery_area,
+    expressDelivery: data.express_delivery,
+    expressCharge: String(numericValues[4]),
+    estimatedDelivery: data.estimated_delivery,
+  };
+}
+
+function toDeliverySettingsPayload(settings) {
+  return {
+    base_delivery_charge: Number(settings.baseDeliveryCharge),
+    free_delivery_minimum: Number(settings.freeDeliveryMinimum),
+    per_km_charge: Number(settings.perKmCharge),
+    max_delivery_distance: Number(settings.maxDeliveryDistance),
+    delivery_area: settings.deliveryArea,
+    express_delivery: settings.expressDelivery,
+    express_charge: Number(settings.expressCharge),
+    estimated_delivery: settings.estimatedDelivery,
+    store_latitude: settings.latitude === "" ? null : Number(settings.latitude),
+    store_longitude: settings.longitude === "" ? null : Number(settings.longitude),
+  };
+}
 
 function SettingField({ field, value, onChange }) {
   const [imageError, setImageError] = useState("");
@@ -255,6 +322,7 @@ function SettingField({ field, value, onChange }) {
           type={field.type || "text"}
           value={value}
           min={field.min}
+          max={field.max}
           step={field.step}
           placeholder={field.placeholder}
           onChange={(event) => onChange(event.target.value)}
@@ -305,6 +373,12 @@ export default function Settings() {
   const [taxSettingsSaving, setTaxSettingsSaving] = useState(false);
   const [taxSettingsError, setTaxSettingsError] = useState("");
   const [taxSettingsLoadKey, setTaxSettingsLoadKey] = useState(0);
+  const [savedDeliverySettings, setSavedDeliverySettings] = useState(null);
+  const [deliverySettingsLoading, setDeliverySettingsLoading] = useState(true);
+  const [deliverySettingsLoaded, setDeliverySettingsLoaded] = useState(false);
+  const [deliverySettingsSaving, setDeliverySettingsSaving] = useState(false);
+  const [deliverySettingsError, setDeliverySettingsError] = useState("");
+  const [deliverySettingsLoadKey, setDeliverySettingsLoadKey] = useState(0);
   const activeSectionData = SETTINGS_SECTIONS.find((section) => section.id === activeSection);
   const currentGstRate = Number(String(settings.gstRate).replace("%", "").trim());
   const taxSettingsDirty = savedTaxSettings !== null && (
@@ -312,6 +386,8 @@ export default function Settings() {
     currentGstRate !== savedTaxSettings.gstRate ||
     settings.taxMode !== savedTaxSettings.taxMode
   );
+  const deliverySettingsDirty = savedDeliverySettings !== null &&
+    DELIVERY_SETTING_KEYS.some((key) => settings[key] !== savedDeliverySettings[key]);
 
   useEffect(() => {
     let cancelled = false;
@@ -344,6 +420,25 @@ export default function Settings() {
     });
     return () => { cancelled = true; };
   }, [taxSettingsLoadKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.get("/settings/delivery").then(({ data }) => {
+      const deliverySettings = mapDeliverySettings(data);
+      if (cancelled) return;
+      setSettings((current) => ({ ...current, ...deliverySettings }));
+      setSavedDeliverySettings(deliverySettings);
+      setDeliverySettingsLoaded(true);
+    }).catch((error) => {
+      if (cancelled) return;
+      const message = error.response?.data?.message || error.message || "Unable to load delivery settings.";
+      setDeliverySettingsError(message);
+      toast.error(`Unable to load delivery settings: ${message}`);
+    }).finally(() => {
+      if (!cancelled) setDeliverySettingsLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [deliverySettingsLoadKey]);
 
   const updateSetting = (name, value) => {
     setSettings((current) => ({ ...current, [name]: value }));
@@ -391,6 +486,63 @@ export default function Settings() {
     }
   };
 
+  const saveDeliverySettings = async () => {
+    const deliveryPayload = toDeliverySettingsPayload(settings);
+    const numericValues = [
+      deliveryPayload.base_delivery_charge,
+      deliveryPayload.free_delivery_minimum,
+      deliveryPayload.per_km_charge,
+      deliveryPayload.max_delivery_distance,
+      deliveryPayload.express_charge,
+    ];
+    if (numericValues.some((value) => !Number.isFinite(value) || value < 0)) {
+      const message = "Delivery charges and distance limits must be non-negative numbers.";
+      setDeliverySettingsError(message);
+      toast.error(message);
+      return;
+    }
+    if (deliveryPayload.max_delivery_distance > 20015) {
+      const message = "Maximum delivery distance cannot exceed 20,015 km.";
+      setDeliverySettingsError(message);
+      toast.error(message);
+      return;
+    }
+    if (
+      (deliveryPayload.store_latitude == null) !== (deliveryPayload.store_longitude == null) ||
+      (deliveryPayload.store_latitude != null &&
+        (deliveryPayload.store_latitude < -90 || deliveryPayload.store_latitude > 90)) ||
+      (deliveryPayload.store_longitude != null &&
+        (deliveryPayload.store_longitude < -180 || deliveryPayload.store_longitude > 180))
+    ) {
+      const message = "Enter both valid store coordinates to enable distance-based delivery.";
+      setDeliverySettingsError(message);
+      toast.error(message);
+      return;
+    }
+    if (!settings.estimatedDelivery.trim() || settings.estimatedDelivery.trim().length > 100) {
+      const message = "Estimated delivery must be 1 to 100 characters.";
+      setDeliverySettingsError(message);
+      toast.error(message);
+      return;
+    }
+
+    setDeliverySettingsSaving(true);
+    setDeliverySettingsError("");
+    try {
+      const { data } = await api.put("/settings/delivery", deliveryPayload);
+      const savedSettings = mapDeliverySettings(data);
+      setSettings((current) => ({ ...current, ...savedSettings }));
+      setSavedDeliverySettings(savedSettings);
+      toast.success("Delivery settings updated successfully.");
+    } catch (error) {
+      const message = error.response?.data?.message || error.message || "Unable to save delivery settings.";
+      setDeliverySettingsError(message);
+      toast.error(`Unable to save delivery settings: ${message}`);
+    } finally {
+      setDeliverySettingsSaving(false);
+    }
+  };
+
   const resetSection = () => {
     if (!activeSectionData) return;
     setSettings((current) => {
@@ -409,7 +561,7 @@ export default function Settings() {
           <p className="mt-1 text-sm text-stone-500">Configure Q Furnitures store preferences and workflows.</p>
         </div>
         <span className="inline-flex items-center gap-2 self-start rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 sm:self-auto">
-          <Info size={14} /> GST status, rate, and calculation mode are saved
+          <Info size={14} /> GST and delivery settings are saved
         </span>
       </header>
 
@@ -452,13 +604,15 @@ export default function Settings() {
                 <p className="text-sm text-stone-500">{activeSectionData.description}</p>
               </div>
             </div>
-            <button type="button" onClick={resetSection} disabled={activeSection === "tax" && (!taxSettingsLoaded || taxSettingsLoading)} className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-stone-600 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="button" onClick={resetSection} disabled={(activeSection === "tax" && (!taxSettingsLoaded || taxSettingsLoading)) || (activeSection === "delivery" && (!deliverySettingsLoaded || deliverySettingsLoading))} className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-stone-600 transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50">
               <RotateCcw size={15} /> Reset section
             </button>
           </div>
 
           {activeSection === "tax" && taxSettingsLoading ? (
             <p className="rounded-xl bg-orange-50 p-4 text-sm font-semibold text-orange-900">Loading GST settings...</p>
+          ) : activeSection === "delivery" && deliverySettingsLoading ? (
+            <p className="rounded-xl bg-orange-50 p-4 text-sm font-semibold text-orange-900">Loading delivery settings...</p>
           ) : activeSection === "tax" && !taxSettingsLoaded ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-100 bg-red-50 p-4">
               <p role="alert" className="text-sm font-semibold text-red-700">{taxSettingsError || "GST settings could not be loaded."}</p>
@@ -468,6 +622,19 @@ export default function Settings() {
                 setSavedTaxSettings(null);
                 setTaxSettingsError("");
                 setTaxSettingsLoadKey((key) => key + 1);
+              }} className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-red-700 shadow-sm hover:bg-red-100">
+                Retry
+              </button>
+            </div>
+          ) : activeSection === "delivery" && !deliverySettingsLoaded ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-100 bg-red-50 p-4">
+              <p role="alert" className="text-sm font-semibold text-red-700">{deliverySettingsError || "Delivery settings could not be loaded."}</p>
+              <button type="button" onClick={() => {
+                setDeliverySettingsLoading(true);
+                setDeliverySettingsLoaded(false);
+                setSavedDeliverySettings(null);
+                setDeliverySettingsError("");
+                setDeliverySettingsLoadKey((key) => key + 1);
               }} className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-red-700 shadow-sm hover:bg-red-100">
                 Retry
               </button>
@@ -485,6 +652,14 @@ export default function Settings() {
             </div>
           )}
 
+          {activeSection === "delivery" && deliverySettingsLoaded &&
+            (!settings.latitude || !settings.longitude) &&
+            (Number(settings.perKmCharge) > 0 || Number(settings.maxDeliveryDistance) > 0) && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-5 text-amber-800">
+              Add the store latitude and longitude to enable per-kilometre charges and maximum-distance checks for customers who share their location.
+            </p>
+          )}
+
           {activeSection === "tax" && taxSettingsLoaded && (
             <div className="flex flex-col gap-3 border-t border-orange-50 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -493,6 +668,18 @@ export default function Settings() {
               </div>
               <button type="button" onClick={saveTaxSettings} disabled={taxSettingsSaving || !taxSettingsDirty} className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-primary to-primary-dark px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">
                 {taxSettingsSaving ? "Saving..." : "Save GST settings"}
+              </button>
+            </div>
+          )}
+
+          {activeSection === "delivery" && deliverySettingsLoaded && (
+            <div className="flex flex-col gap-3 border-t border-orange-50 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-bold text-slate-700">Checkout applies these saved delivery charges and options.</p>
+                {deliverySettingsError && <p role="alert" className="mt-1 text-sm font-semibold text-red-600">{deliverySettingsError}</p>}
+              </div>
+              <button type="button" onClick={saveDeliverySettings} disabled={deliverySettingsSaving || !deliverySettingsDirty} className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-primary to-primary-dark px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">
+                {deliverySettingsSaving ? "Saving..." : "Save delivery settings"}
               </button>
             </div>
           )}
@@ -513,6 +700,8 @@ export default function Settings() {
             <ShieldCheck className="mt-0.5 shrink-0 text-emerald-600" size={15} />
             {activeSection === "tax"
               ? "Checkout uses the saved GST status, rate, and tax calculation mode."
+              : activeSection === "delivery"
+                ? "Checkout uses base, free-threshold, and express charges. With customer permission, it calculates straight-line distance from the saved store coordinates and enforces the maximum radius. Manual addresses remain available without distance pricing."
               : "These controls are a UI preview only. Changes stay on this page and reset when you leave or refresh."}
           </div>
         </section>

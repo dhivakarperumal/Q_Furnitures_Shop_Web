@@ -37,6 +37,21 @@ function formatCheckoutAmount(value) {
   return `₹${checkoutAmountFormatter.format(Number.isFinite(amount) ? amount : 0)}`;
 }
 
+function getDistanceInKilometres(originLatitude, originLongitude, latitude, longitude) {
+  const radians = (degrees) => degrees * Math.PI / 180;
+  const latitudeDelta = radians(latitude - originLatitude);
+  const longitudeDelta = radians(longitude - originLongitude);
+  const a = Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(radians(originLatitude)) * Math.cos(radians(latitude)) *
+    Math.sin(longitudeDelta / 2) ** 2;
+  const distance = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round((distance + Number.EPSILON) * 100) / 100;
+}
+
+function roundCheckoutAmount(value) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
 function loadRazorpay() {
   if (window.Razorpay) return Promise.resolve(true);
   if (!razorpayScriptPromise) {
@@ -78,6 +93,12 @@ const Checkout = () => {
   const [taxSettingsLoading, setTaxSettingsLoading] = useState(true);
   const [taxSettingsError, setTaxSettingsError] = useState("");
   const [taxSettingsLoadKey, setTaxSettingsLoadKey] = useState(0);
+  const [deliverySettings, setDeliverySettings] = useState(null);
+  const [deliverySettingsLoading, setDeliverySettingsLoading] = useState(true);
+  const [deliverySettingsError, setDeliverySettingsError] = useState("");
+  const [deliverySettingsLoadKey, setDeliverySettingsLoadKey] = useState(0);
+  const [deliveryCoordinates, setDeliveryCoordinates] = useState(null);
+  const [expressDelivery, setExpressDelivery] = useState(false);
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponLoading, setCouponLoading] = useState(false);
@@ -152,6 +173,59 @@ const Checkout = () => {
     });
     return () => { active = false; };
   }, [taxSettingsLoadKey]);
+
+  useEffect(() => {
+    let active = true;
+    api.get("/settings/delivery/public").then(({ data }) => {
+      const numericFields = [
+        data?.base_delivery_charge,
+        data?.free_delivery_minimum,
+        data?.per_km_charge,
+        data?.max_delivery_distance,
+        data?.express_charge,
+      ].map(Number);
+      if (
+        numericFields.some((value) => !Number.isFinite(value) || value < 0) ||
+        typeof data?.express_delivery !== "boolean" ||
+        typeof data?.estimated_delivery !== "string" ||
+        !["Local", "City", "Custom radius"].includes(data?.delivery_area)
+      ) {
+        throw new Error("The delivery settings response was invalid.");
+      }
+      const storeLatitude = data.store_latitude == null ? null : Number(data.store_latitude);
+      const storeLongitude = data.store_longitude == null ? null : Number(data.store_longitude);
+      if (
+        (storeLatitude != null && (!Number.isFinite(storeLatitude) || storeLatitude < -90 || storeLatitude > 90)) ||
+        (storeLongitude != null && (!Number.isFinite(storeLongitude) || storeLongitude < -180 || storeLongitude > 180)) ||
+        ((storeLatitude == null) !== (storeLongitude == null))
+      ) {
+        throw new Error("The saved store coordinates were invalid.");
+      }
+      if (active) {
+        setDeliverySettings({
+          base_delivery_charge: numericFields[0],
+          free_delivery_minimum: numericFields[1],
+          per_km_charge: numericFields[2],
+          max_delivery_distance: numericFields[3],
+          express_delivery: data.express_delivery,
+          express_charge: numericFields[4],
+          delivery_area: data.delivery_area,
+          estimated_delivery: data.estimated_delivery,
+          store_latitude: storeLatitude,
+          store_longitude: storeLongitude,
+        });
+        setDeliverySettingsError("");
+      }
+    }).catch((error) => {
+      if (active) {
+        setDeliverySettings(null);
+        setDeliverySettingsError(error.response?.data?.message || error.message || "Unable to load current delivery settings.");
+      }
+    }).finally(() => {
+      if (active) setDeliverySettingsLoading(false);
+    });
+    return () => { active = false; };
+  }, [deliverySettingsLoadKey]);
 
   useEffect(() => {
     let active = true;
@@ -270,23 +344,62 @@ const Checkout = () => {
     ? Number(appliedCoupon.discount_amount || 0)
     : 0;
   const discountedSubtotal = Math.max(0, Math.round((subtotal - couponDiscount + Number.EPSILON) * 100) / 100);
+  const deliveryDistanceKm = deliverySettings &&
+    deliveryCoordinates &&
+    deliverySettings.store_latitude != null &&
+    deliverySettings.store_longitude != null
+    ? getDistanceInKilometres(
+      deliverySettings.store_latitude,
+      deliverySettings.store_longitude,
+      deliveryCoordinates.latitude,
+      deliveryCoordinates.longitude,
+    )
+    : null;
+  const deliveryOutsideRange = form.fulfillment_type === "Delivery" &&
+    deliveryDistanceKm != null &&
+    deliverySettings?.max_delivery_distance > 0 &&
+    deliveryDistanceKm > deliverySettings.max_delivery_distance;
+  const qualifiesForFreeDelivery = deliverySettings?.free_delivery_minimum > 0 &&
+    discountedSubtotal >= deliverySettings.free_delivery_minimum;
+  const standardDeliveryCharge = form.fulfillment_type === "Pickup" || qualifiesForFreeDelivery
+    ? 0
+    : roundCheckoutAmount(
+      (deliverySettings?.base_delivery_charge || 0) +
+      (deliveryDistanceKm == null
+        ? 0
+        : deliveryDistanceKm * (deliverySettings?.per_km_charge || 0)),
+    );
+  const expressDeliveryCharge = form.fulfillment_type === "Delivery" &&
+    deliverySettings?.express_delivery &&
+    expressDelivery
+    ? deliverySettings.express_charge
+    : 0;
+  const deliveryCharge = roundCheckoutAmount(standardDeliveryCharge + expressDeliveryCharge);
   const gstAmount = taxSettings
     ? Math.round((discountedSubtotal * appliedGstRate /
       (taxSettings.tax_mode === "Tax Inclusive" ? 100 + appliedGstRate : 100) + Number.EPSILON) * 100) / 100
     : null;
-  const total = taxSettings
-    ? taxSettings.tax_mode === "Tax Inclusive"
+  const total = taxSettings && deliverySettings
+    ? roundCheckoutAmount((taxSettings.tax_mode === "Tax Inclusive"
       ? discountedSubtotal
-      : Math.round((discountedSubtotal + gstAmount + Number.EPSILON) * 100) / 100
+      : Math.round((discountedSubtotal + gstAmount + Number.EPSILON) * 100) / 100) + deliveryCharge)
     : null;
 
   const updateForm = (event) => {
+    const field = event.target.name;
+    if (["street_address", "city", "district", "state", "country", "zip_code", "fulfillment_type"].includes(field)) {
+      setDeliveryCoordinates(null);
+    }
+    if (field === "fulfillment_type" && event.target.value === "Pickup") {
+      setExpressDelivery(false);
+    }
     setSelectedAddressId(null);
-    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+    setForm((current) => ({ ...current, [field]: event.target.value }));
   };
 
   const selectSavedAddress = (address) => {
     setSelectedAddressId(address.id);
+    setDeliveryCoordinates(null);
     setForm((current) => ({
       ...current,
       customer_name: address.customer_name || current.customer_name,
@@ -350,6 +463,7 @@ const Checkout = () => {
         ...current,
         ...Object.fromEntries(Object.entries(locationFields).filter(([, value]) => value)),
       }));
+      setDeliveryCoordinates({ latitude, longitude });
       setSelectedAddressId(null);
       toast.success("Delivery address filled from your current location.");
     } catch (error) {
@@ -403,6 +517,9 @@ const Checkout = () => {
       country: "",
       zip_code: "",
     } : {}),
+    delivery_latitude: deliveryCoordinates?.latitude ?? null,
+    delivery_longitude: deliveryCoordinates?.longitude ?? null,
+    express_delivery: form.fulfillment_type === "Delivery" && expressDelivery,
     coupon_code: isCouponApplied
       ? appliedCoupon.code
       : "",
@@ -460,6 +577,14 @@ const Checkout = () => {
     if (submitting || checkoutItems.length === 0) return;
     if (!taxSettings) {
       toast.error("Current GST settings are unavailable. Please retry before placing your order.");
+      return;
+    }
+    if (!deliverySettings) {
+      toast.error("Current delivery settings are unavailable. Please retry before placing your order.");
+      return;
+    }
+    if (deliveryOutsideRange) {
+      toast.error(`Delivery is available only within ${deliverySettings.max_delivery_distance} km of our store.`);
       return;
     }
 
@@ -858,6 +983,26 @@ const Checkout = () => {
                           </p>
                         )}
                       </div>
+                      {form.fulfillment_type === "Delivery" && deliverySettings?.express_delivery && (
+                        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#e5d8ca] bg-white px-3 py-2.5 text-[#4c3525]">
+                          <span>
+                            <span className="block font-bold">Express delivery</span>
+                            <span className="mt-0.5 block text-[11px] text-[#8b735e]">
+                              Estimated: {deliverySettings.estimated_delivery}
+                            </span>
+                          </span>
+                          <span className="flex shrink-0 items-center gap-2">
+                            <span className="text-xs font-bold">{formatCheckoutAmount(deliverySettings.express_charge)}</span>
+                            <input
+                              type="checkbox"
+                              checked={expressDelivery}
+                              onChange={(event) => setExpressDelivery(event.target.checked)}
+                              disabled={submitting}
+                              className="h-4 w-4 accent-[#ef7412]"
+                            />
+                          </span>
+                        </label>
+                      )}
                       <div className="flex justify-between text-[#725d4b]">
                         <span>Subtotal ({checkoutItems.length} {checkoutItems.length === 1 ? "item" : "items"})</span>
                         <span className="font-semibold text-[#351d0e]">{formatCheckoutAmount(subtotal)}</span>
@@ -886,11 +1031,52 @@ const Checkout = () => {
                         <span>{taxSettings ? formatCheckoutAmount(gstAmount) : taxSettingsLoading ? "Loading..." : "Unavailable"}</span>
                       </div>
                       <div className="flex justify-between text-[#725d4b]">
-                        <span>{form.fulfillment_type === "Pickup" ? "Pickup Charges" : "Delivery Charges"}</span>
-                        <span className="rounded-full bg-[#eaf5ed] px-2 py-0.5 text-[10px] font-bold uppercase text-[#278044]">
-                          {form.fulfillment_type === "Pickup" ? "None" : "Free"}
+                        <span>
+                          {form.fulfillment_type === "Pickup"
+                            ? "Pickup Charges"
+                            : deliveryDistanceKm == null
+                              ? "Delivery Charges"
+                              : `Delivery (${deliveryDistanceKm} km)`}
+                        </span>
+                        <span className="font-semibold text-[#351d0e]">
+                          {form.fulfillment_type === "Pickup"
+                            ? "None"
+                            : standardDeliveryCharge === 0
+                              ? "Free"
+                              : formatCheckoutAmount(standardDeliveryCharge)}
                         </span>
                       </div>
+                      {expressDeliveryCharge > 0 && (
+                        <div className="flex justify-between text-[#725d4b]">
+                          <span>Express delivery</span>
+                          <span className="font-semibold text-[#351d0e]">{formatCheckoutAmount(expressDeliveryCharge)}</span>
+                        </div>
+                      )}
+                      {form.fulfillment_type === "Delivery" && deliverySettings?.estimated_delivery && (
+                        <div className="flex justify-between text-[#725d4b]">
+                          <span>Estimated delivery</span>
+                          <span className="font-semibold text-[#351d0e]">{deliverySettings.estimated_delivery}</span>
+                        </div>
+                      )}
+                      {form.fulfillment_type === "Delivery" && deliverySettings?.delivery_area && (
+                        <div className="flex justify-between text-[#725d4b]">
+                          <span>Delivery service area</span>
+                          <span className="font-semibold text-[#351d0e]">{deliverySettings.delivery_area}</span>
+                        </div>
+                      )}
+                      {form.fulfillment_type === "Delivery" && !deliveryCoordinates &&
+                        (deliverySettings?.per_km_charge > 0 || deliverySettings?.max_delivery_distance > 0) && (
+                        <p className="rounded-lg bg-[#fff7ef] px-3 py-2 text-[11px] leading-5 text-[#8b5a35]">
+                          {deliverySettings.store_latitude == null
+                            ? "Store coordinates are not set, so distance fees and range checks are unavailable."
+                            : "Share your current location to calculate distance fees and check the delivery range. Manual addresses remain available; the base charge applies without location."}
+                        </p>
+                      )}
+                      {deliveryOutsideRange && (
+                        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                          Delivery is available only within {deliverySettings.max_delivery_distance} km of our store.
+                        </p>
+                      )}
                       <div className="flex items-center justify-between rounded-xl bg-[#fff0df] px-3.5 py-3 font-bold text-[#351d0e]">
                         <span className="font-serif text-base sm:text-lg">Total Amount</span>
                         <span className="text-lg font-extrabold text-[#ef7412] sm:text-xl">{taxSettings ? formatCheckoutAmount(total) : "Unavailable"}</span>
@@ -912,13 +1098,33 @@ const Checkout = () => {
                         </button>
                       </div>
                     )}
+                    {deliverySettingsError && (
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                        <p role="alert">Could not load current delivery settings: {deliverySettingsError}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeliverySettingsLoading(true);
+                            setDeliverySettingsError("");
+                            setDeliverySettingsLoadKey((key) => key + 1);
+                          }}
+                          className="rounded-md bg-white px-3 py-1.5 font-bold text-red-700 shadow-sm hover:bg-red-100"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
                     <button
                       type="submit"
-                      disabled={submitting || !checkoutItems.length || !taxSettings}
+                      disabled={submitting || !checkoutItems.length || !taxSettings || !deliverySettings || deliveryOutsideRange}
                       className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#351d0e] px-5 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a34720] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <LockKeyhole size={16} />
-                      {submitting ? "Processing..." : !taxSettings
+                      {submitting ? "Processing..." : !deliverySettings
+                        ? deliverySettingsLoading ? "Loading delivery settings..." : "Delivery settings unavailable"
+                        : deliveryOutsideRange
+                          ? "Outside delivery range"
+                          : !taxSettings
                         ? taxSettingsLoading ? "Loading tax settings..." : "Tax settings unavailable"
                         : form.payment_method === "Cash"
                           ? `Place Order · ${formatCheckoutAmount(total)}`

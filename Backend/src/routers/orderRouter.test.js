@@ -81,6 +81,22 @@ test("checkout orders and Razorpay totals use server-side tax settings", async (
         };
       },
     },
+    {
+      async getSettings() {
+        return {
+          base_delivery_charge: 20,
+          free_delivery_minimum: 0,
+          per_km_charge: 0,
+          max_delivery_distance: 15,
+          delivery_area: "Local",
+          express_delivery: false,
+          express_charge: 0,
+          estimated_delivery: "3-7 business days",
+          store_latitude: null,
+          store_longitude: null,
+        };
+      },
+    },
   ));
   app.use((error, request, response, next) => {
     response.status(error.status || 500).json({ message: error.message });
@@ -109,6 +125,7 @@ test("checkout orders and Razorpay totals use server-side tax settings", async (
     payment_method: "Cash",
     gst_rate: 3,
     tax_mode: "Tax Exclusive",
+    delivery_charge: 999,
   };
   const baseUrl = `http://127.0.0.1:${server.address().port}/api/orders/checkout`;
 
@@ -121,6 +138,7 @@ test("checkout orders and Razorpay totals use server-side tax settings", async (
   assert.equal(createdOrders[0].gst_rate, 18);
   assert.equal(createdOrders[0].tax_mode, "Tax Inclusive");
   assert.equal(createdOrders[0].fulfillment_type, "Delivery");
+  assert.equal(createdOrders[0].delivery_charge, 20);
 
   const paymentOrder = await fetch(`${baseUrl}/payment-order`, {
     method: "POST",
@@ -128,12 +146,13 @@ test("checkout orders and Razorpay totals use server-side tax settings", async (
     body: JSON.stringify(body),
   });
   assert.equal(paymentOrder.status, 201);
-  assert.equal(gatewayOrderInput.amount, 11800);
+  assert.equal(gatewayOrderInput.amount, 13800);
   assert.equal(gatewayOrderInput.notes.user_id, "customer-1");
   assert.match(gatewayOrderInput.notes.cart_hash, /^[a-f0-9]{64}$/);
   assert.equal(gatewayOrderInput.notes.gst_rate, "18");
   assert.equal(gatewayOrderInput.notes.tax_mode, "Tax Inclusive");
   assert.equal(gatewayOrderInput.notes.fulfillment_type, "Delivery");
+  assert.equal(gatewayOrderInput.notes.delivery_charge, "20");
 
   const pickupBody = {
     customer_name: "Customer",

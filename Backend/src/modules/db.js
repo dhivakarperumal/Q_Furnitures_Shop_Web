@@ -1388,6 +1388,9 @@ async function initializeDatabase(pool) {
       gst_rate DECIMAL(5,2) NOT NULL DEFAULT 0,
       tax_mode VARCHAR(20) NOT NULL DEFAULT 'Tax Exclusive',
       gst_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+      delivery_charge DECIMAL(12,2) NOT NULL DEFAULT 0,
+      delivery_distance_km DECIMAL(8,2) NULL,
+      express_delivery TINYINT(1) NOT NULL DEFAULT 0,
       total_amount DECIMAL(12,2) NOT NULL,
       tracking_number VARCHAR(191) NULL,
       courier_name VARCHAR(191) NULL,
@@ -1556,6 +1559,9 @@ async function initializeDatabase(pool) {
     ["gst_rate", "ALTER TABLE orders ADD COLUMN gst_rate DECIMAL(5,2) NOT NULL DEFAULT 0"],
     ["tax_mode", "ALTER TABLE orders ADD COLUMN tax_mode VARCHAR(20) NOT NULL DEFAULT 'Tax Exclusive'"],
     ["gst_amount", "ALTER TABLE orders ADD COLUMN gst_amount DECIMAL(12,2) NOT NULL DEFAULT 0"],
+    ["delivery_charge", "ALTER TABLE orders ADD COLUMN delivery_charge DECIMAL(12,2) NOT NULL DEFAULT 0"],
+    ["delivery_distance_km", "ALTER TABLE orders ADD COLUMN delivery_distance_km DECIMAL(8,2) NULL"],
+    ["express_delivery", "ALTER TABLE orders ADD COLUMN express_delivery TINYINT(1) NOT NULL DEFAULT 0"],
     ["razorpay_order_id", "ALTER TABLE orders ADD COLUMN razorpay_order_id VARCHAR(64) NULL"],
     ["razorpay_payment_id", "ALTER TABLE orders ADD COLUMN razorpay_payment_id VARCHAR(64) NULL"],
   ];
@@ -1633,6 +1639,22 @@ async function initializeDatabase(pool) {
       gst_enabled TINYINT(1) NOT NULL DEFAULT 1,
       gst_rate DECIMAL(5,2) NOT NULL DEFAULT 18.00,
       tax_mode VARCHAR(20) NOT NULL DEFAULT 'Tax Exclusive',
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS store_delivery_settings (
+      id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+      base_delivery_charge DECIMAL(12,2) NOT NULL DEFAULT 0,
+      free_delivery_minimum DECIMAL(12,2) NOT NULL DEFAULT 0,
+      per_km_charge DECIMAL(12,2) NOT NULL DEFAULT 0,
+      max_delivery_distance DECIMAL(8,2) NOT NULL DEFAULT 15,
+      delivery_area VARCHAR(32) NOT NULL DEFAULT 'Local',
+      express_delivery TINYINT(1) NOT NULL DEFAULT 0,
+      express_charge DECIMAL(12,2) NOT NULL DEFAULT 0,
+      estimated_delivery VARCHAR(100) NOT NULL DEFAULT '3-7 business days',
+      store_latitude DECIMAL(10,7) NULL,
+      store_longitude DECIMAL(10,7) NULL,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
@@ -1898,6 +1920,7 @@ async function initializeDatabase(pool) {
   `);
   await pool.query("INSERT IGNORE INTO stock_settings (id, allow_negative_stock) VALUES (1, 0)");
   await pool.query("INSERT IGNORE INTO store_tax_settings (id, gst_enabled, gst_rate, tax_mode) VALUES (1, 1, 18.00, 'Tax Exclusive')");
+  await pool.query("INSERT IGNORE INTO store_delivery_settings (id) VALUES (1)");
   await pool.query(`
     INSERT IGNORE INTO stock_transactions
       (transaction_ref, transaction_type, reference_type, reference_id, reference_number, remarks)

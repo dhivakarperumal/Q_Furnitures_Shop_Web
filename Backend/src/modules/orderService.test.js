@@ -59,6 +59,13 @@ test("exclusive GST is charged on the subtotal after a coupon discount", () => {
   );
 });
 
+test("delivery charges are added after GST without changing the taxable subtotal", () => {
+  assert.deepEqual(
+    calculateCartTotals([{ price: 100, quantity: 1 }], 10, "Tax Exclusive", 0, 25),
+    { subtotal: 100, discountAmount: 0, gstAmount: 10, totalAmount: 135 },
+  );
+});
+
 test("pickup orders need contact details but do not require or retain an address", () => {
   const order = normalizeOrder({
     ...requiredContactAndItemFields,
@@ -71,6 +78,8 @@ test("pickup orders need contact details but do not require or retain an address
   assert.equal(order.streetAddress, "");
   assert.equal(order.city, "");
   assert.equal(order.zipCode, "");
+  assert.equal(order.deliveryCharge, 0);
+  assert.equal(order.expressDelivery, false);
 });
 
 test("delivery orders still require a complete delivery address", () => {

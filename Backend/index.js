@@ -24,6 +24,7 @@ const { createDealerService } = require("./src/modules/dealerService");
 const { createInvoiceService } = require("./src/modules/invoiceService");
 const { createStockService } = require("./src/modules/stockService");
 const { createStoreTaxSettingsService } = require("./src/modules/storeTaxSettingsService");
+const { createStoreDeliverySettingsService } = require("./src/modules/storeDeliverySettingsService");
 const { createInvoiceProductService } = require("./src/modules/invoiceProductService");
 const { createFavoriteService } = require("./src/modules/favoriteService");
 const { createCartService } = require("./src/modules/cartService");
@@ -45,6 +46,7 @@ const createDealerRouter = require("./src/routers/dealerRouter");
 const createInvoiceRouter = require("./src/routers/invoiceRouter");
 const createStockRouter = require("./src/routers/stockRouter");
 const createStoreTaxSettingsRouter = require("./src/routers/storeTaxSettingsRouter");
+const createStoreDeliverySettingsRouter = require("./src/routers/storeDeliverySettingsRouter");
 const createInvoiceProductRouter = require("./src/routers/invoiceProductRouter");
 const createFavoriteRouter = require("./src/routers/favoriteRouter");
 const createCartRouter = require("./src/routers/cartRouter");
@@ -79,6 +81,7 @@ const offerService = createOfferService(pool);
 const dealerService = createDealerService(pool);
 const stockService = createStockService(pool);
 const storeTaxSettingsService = createStoreTaxSettingsService(pool);
+const storeDeliverySettingsService = createStoreDeliverySettingsService(pool);
 const invoiceService = createInvoiceService(pool, stockService);
 const invoiceProductService = createInvoiceProductService(pool);
 const favoriteService = createFavoriteService(pool);
@@ -133,6 +136,7 @@ app.use("/api/orders", createOrderRouter(
   razorpayService,
   storeTaxSettingsService,
   couponService,
+  storeDeliverySettingsService,
 ));
 app.use("/api/dashboard", createDashboardRouter(dashboardService));
 app.use("/api/reports", createReportsRouter(reportsService));
@@ -144,6 +148,7 @@ app.use("/api/admin/content/youtube-videos", createYoutubeVideoRouter(youtubeVid
 app.use("/api/dealers", createDealerRouter(dealerService));
 app.use("/api/invoices", createInvoiceRouter(invoiceService));
 app.use("/api/stock", createStockRouter(stockService));
+app.use("/api/settings", createStoreDeliverySettingsRouter(storeDeliverySettingsService));
 app.use("/api/settings", createStoreTaxSettingsRouter(storeTaxSettingsService));
 app.use("/api/invoice-products", createInvoiceProductRouter(invoiceProductService));
 app.use("/api/users", createUserRouter(authService, userAddressService));
