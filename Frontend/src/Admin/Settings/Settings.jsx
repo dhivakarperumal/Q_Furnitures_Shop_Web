@@ -6,6 +6,8 @@ import {
   ArrowLeft,
   CreditCard,
   Info,
+  LocateFixed,
+  LoaderCircle,
   Percent,
   ReceiptText,
   RotateCcw,
@@ -59,13 +61,13 @@ const INITIAL_SETTINGS = {
   taxMode: "Tax Exclusive",
   timeFormat: "12-hour",
   numberFormat: "Indian (1,00,000)",
-  baseDeliveryCharge: "0",
-  freeDeliveryMinimum: "0",
-  perKmCharge: "0",
+  baseDeliveryCharge: "",
+  freeDeliveryMinimum: "",
+  perKmCharge: "",
   maxDeliveryDistance: "15",
   deliveryArea: "Local",
   expressDelivery: false,
-  expressCharge: "0",
+  expressCharge: "",
   estimatedDelivery: "3-7 business days",
   couponsEnabled: true,
   allowCouponStacking: false,
@@ -157,16 +159,16 @@ const SETTINGS_SECTIONS = [
     description: "Set delivery pricing, service areas, and estimated delivery time.",
     icon: Truck,
     fields: [
-      { name: "baseDeliveryCharge", label: "Base delivery charge (₹)", type: "number", min: 0, step: "0.01" },
-      { name: "freeDeliveryMinimum", label: "Free delivery minimum (₹)", type: "number", min: 0, step: "0.01" },
-      { name: "perKmCharge", label: "Charge per kilometre (₹)", type: "number", min: 0, step: "0.01" },
-      { name: "maxDeliveryDistance", label: "Maximum delivery distance (km)", type: "number", min: 0, step: "0.1" },
-      { name: "latitude", label: "Store location latitude", type: "number", min: -90, max: 90, step: "any" },
-      { name: "longitude", label: "Store location longitude", type: "number", min: -180, max: 180, step: "any" },
-      { name: "deliveryArea", label: "Delivery service area", type: "select", options: ["Local", "City", "Custom radius"] },
+      { name: "baseDeliveryCharge", label: "Base delivery charge (₹)", type: "number", min: 0, step: "0.01", placeholder: "e.g. 150" },
+      { name: "freeDeliveryMinimum", label: "Free delivery minimum (₹)", type: "number", min: 0, step: "0.01", placeholder: "e.g. 5,000 (0 disables)" },
+      { name: "perKmCharge", label: "Charge per kilometre (₹)", type: "number", min: 0, step: "0.01", placeholder: "e.g. 20" },
+      { name: "maxDeliveryDistance", label: "Maximum delivery distance (km)", type: "number", min: 0, step: "0.1", placeholder: "e.g. 15 (0 disables)" },
+      { name: "latitude", label: "Store location latitude", type: "number", min: -90, max: 90, step: "any", placeholder: "e.g. 13.0827" },
+      { name: "longitude", label: "Store location longitude", type: "number", min: -180, max: 180, step: "any", placeholder: "e.g. 80.2707" },
+      { name: "deliveryArea", label: "Delivery service area", type: "select", options: ["Local", "City", "Custom radius"], placeholder: "Select a service area" },
       { name: "expressDelivery", label: "Offer express delivery", type: "toggle" },
-      { name: "expressCharge", label: "Express delivery charge (₹)", type: "number", min: 0, step: "0.01" },
-      { name: "estimatedDelivery", label: "Estimated delivery", placeholder: "3-7 business days" },
+      { name: "expressCharge", label: "Express delivery charge (₹)", type: "number", min: 0, step: "0.01", placeholder: "e.g. 250" },
+      { name: "estimatedDelivery", label: "Estimated delivery", placeholder: "e.g. 3-7 business days" },
     ],
   },
 ];
@@ -209,16 +211,17 @@ function mapDeliverySettings(data) {
   ) {
     throw new Error("The saved store coordinates were invalid.");
   }
+  const formNumber = (value) => value === 0 ? "" : String(value);
   return {
-    baseDeliveryCharge: String(numericValues[0]),
-    freeDeliveryMinimum: String(numericValues[1]),
-    perKmCharge: String(numericValues[2]),
+    baseDeliveryCharge: formNumber(numericValues[0]),
+    freeDeliveryMinimum: formNumber(numericValues[1]),
+    perKmCharge: formNumber(numericValues[2]),
     maxDeliveryDistance: String(numericValues[3]),
     latitude: latitude === "" ? "" : String(latitude),
     longitude: longitude === "" ? "" : String(longitude),
     deliveryArea: data.delivery_area,
     expressDelivery: data.express_delivery,
-    expressCharge: String(numericValues[4]),
+    expressCharge: formNumber(numericValues[4]),
     estimatedDelivery: data.estimated_delivery,
   };
 }
@@ -313,6 +316,7 @@ function SettingField({ field, value, onChange }) {
       <span className="block text-xs font-bold uppercase tracking-wider text-stone-500">{field.label}</span>
       {field.type === "select" ? (
         <select value={value} onChange={(event) => onChange(event.target.value)} className={controlClass}>
+          {field.placeholder && <option value="" disabled>{field.placeholder}</option>}
           {field.options.map((option) => <option key={option}>{option}</option>)}
         </select>
       ) : field.type === "textarea" ? (
@@ -379,6 +383,7 @@ export default function Settings() {
   const [deliverySettingsSaving, setDeliverySettingsSaving] = useState(false);
   const [deliverySettingsError, setDeliverySettingsError] = useState("");
   const [deliverySettingsLoadKey, setDeliverySettingsLoadKey] = useState(0);
+  const [gettingStoreLocation, setGettingStoreLocation] = useState(false);
   const activeSectionData = SETTINGS_SECTIONS.find((section) => section.id === activeSection);
   const currentGstRate = Number(String(settings.gstRate).replace("%", "").trim());
   const taxSettingsDirty = savedTaxSettings !== null && (
@@ -543,6 +548,36 @@ export default function Settings() {
     }
   };
 
+  const useCurrentStoreLocation = async () => {
+    if (!navigator.geolocation) {
+      toast.error("Location is not supported by this browser.");
+      return;
+    }
+
+    setGettingStoreLocation(true);
+    try {
+      const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 60000,
+        });
+      });
+      updateSetting("latitude", position.coords.latitude.toFixed(7));
+      updateSetting("longitude", position.coords.longitude.toFixed(7));
+      toast.success("Store coordinates filled from your current location.");
+    } catch (error) {
+      const messages = {
+        1: "Location permission was denied. Allow location access or enter the store coordinates manually.",
+        2: "Your current location is unavailable. Please try again or enter the coordinates manually.",
+        3: "Location request timed out. Please try again.",
+      };
+      toast.error(messages[error.code] || "Unable to get your current location.");
+    } finally {
+      setGettingStoreLocation(false);
+    }
+  };
+
   const resetSection = () => {
     if (!activeSectionData) return;
     setSettings((current) => {
@@ -649,6 +684,23 @@ export default function Settings() {
                   onChange={(value) => updateSetting(field.name, value)}
                 />
               ))}
+            </div>
+          )}
+
+          {activeSection === "delivery" && deliverySettingsLoaded && (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-stone-500">Use this while at the store to fill its coordinates automatically.</p>
+              <button
+                type="button"
+                onClick={useCurrentStoreLocation}
+                disabled={gettingStoreLocation || deliverySettingsSaving}
+                className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-sm font-bold text-orange-800 transition hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-60 sm:self-auto"
+              >
+                {gettingStoreLocation
+                  ? <LoaderCircle size={16} className="animate-spin" />
+                  : <LocateFixed size={16} />}
+                {gettingStoreLocation ? "Getting location..." : "Use current location"}
+              </button>
             </div>
           )}
 
