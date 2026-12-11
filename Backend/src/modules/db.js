@@ -563,7 +563,7 @@ async function initializeDatabase(pool) {
     }
   }
   const [comboIdColumns] = await pool.execute(
-    `SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE
+    `SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, EXTRA
      FROM INFORMATION_SCHEMA.COLUMNS
      WHERE TABLE_SCHEMA = DATABASE()
        AND ((TABLE_NAME = 'combos' AND COLUMN_NAME = 'id')
@@ -582,6 +582,52 @@ async function initializeDatabase(pool) {
     comboIdColumn.COLUMN_TYPE,
   )) {
     throw new Error(`Could not initialize combo favorites: unsupported combos.id type "${comboIdColumn.COLUMN_TYPE}".`);
+  }
+  const [comboIndexes] = await pool.execute(
+    `SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME
+     FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'combos'`,
+  );
+  const comboIdUniqueIndexes = new Map();
+  for (const index of comboIndexes) {
+    if (!comboIdUniqueIndexes.has(index.INDEX_NAME)) {
+      comboIdUniqueIndexes.set(index.INDEX_NAME, {
+        isUnique: Number(index.NON_UNIQUE) === 0,
+        columnCount: 0,
+        startsWithId: false,
+      });
+    }
+    const indexDetails = comboIdUniqueIndexes.get(index.INDEX_NAME);
+    indexDetails.columnCount += 1;
+    indexDetails.startsWithId ||= Number(index.SEQ_IN_INDEX) === 1 && index.COLUMN_NAME === "id";
+  }
+  const hasUniqueComboIdIndex = [...comboIdUniqueIndexes.values()].some(
+    (index) => index.isUnique && index.columnCount === 1 && index.startsWithId,
+  );
+  if (!hasUniqueComboIdIndex) {
+    const [duplicateComboIds] = await pool.execute(
+      `SELECT id, COUNT(*) AS duplicate_count
+       FROM combos
+       GROUP BY id
+       HAVING COUNT(*) > 1
+       LIMIT 1`,
+    );
+    if (duplicateComboIds.length) {
+      throw new Error(
+        `Could not initialize combo favorites: duplicate combos.id value "${duplicateComboIds[0].id}".`,
+      );
+    }
+    const hasPrimaryKey = comboIndexes.some((index) => index.INDEX_NAME === "PRIMARY");
+    await pool.query(
+      hasPrimaryKey
+        ? "ALTER TABLE combos ADD UNIQUE KEY combos_id_unique (id)"
+        : "ALTER TABLE combos ADD PRIMARY KEY (id)",
+    );
+  }
+  if (!/auto_increment/i.test(comboIdColumn.EXTRA || "")) {
+    await pool.query(
+      `ALTER TABLE combos MODIFY COLUMN id ${comboIdColumn.COLUMN_TYPE} NOT NULL AUTO_INCREMENT`,
+    );
   }
   if (favoriteComboIdColumn.COLUMN_TYPE.toLowerCase() !== comboIdColumn.COLUMN_TYPE.toLowerCase()) {
     await pool.query(
