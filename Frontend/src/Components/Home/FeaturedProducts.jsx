@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import api from "../../api";
 import PageContainer from "../CommenComponents/PageContainer";
 import ProductCard from "../Shop/ProductCard";
+import { sortInStockFirst } from "./homeProductSorters";
 
 const FeaturedProducts = () => {
   const [products, setProducts] = useState([]);
@@ -12,14 +13,14 @@ const FeaturedProducts = () => {
 
   const requestProducts = useCallback(async () => {
     const response = await api.get("/products", {
-      params: { page: 1, limit: 10, search: "", status: "All" },
+      params: { page: 1, limit: 100, search: "", status: "All" },
     });
     if (!Array.isArray(response.data?.products)) {
       throw new Error("The products response did not contain a product list.");
     }
-    return response.data.products.filter((product) =>
+    return sortInStockFirst(response.data.products.filter((product) =>
       product.status === "Active" && product.product_type !== "Combo Product",
-    );
+    )).slice(0, 10);
   }, []);
 
   useEffect(() => {
