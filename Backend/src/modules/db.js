@@ -117,6 +117,209 @@ async function ensureForeignKeyParentIds(pool) {
   }
 }
 
+function hasUniqueSingleColumnIndex(indexes, columnName) {
+  const indexColumns = new Map();
+  for (const index of indexes) {
+    if (!indexColumns.has(index.INDEX_NAME)) {
+      indexColumns.set(index.INDEX_NAME, {
+        isUnique: Number(index.NON_UNIQUE) === 0,
+        columnCount: 0,
+        startsWithColumn: false,
+      });
+    }
+    const indexDetails = indexColumns.get(index.INDEX_NAME);
+    indexDetails.columnCount += 1;
+    indexDetails.startsWithColumn ||=
+      Number(index.SEQ_IN_INDEX) === 1 && index.COLUMN_NAME === columnName;
+  }
+  return [...indexColumns.values()].some(
+    (index) => index.isUnique && index.columnCount === 1 && index.startsWithColumn,
+  );
+}
+
+async function migrateCategories(pool) {
+  const [tableRows] = await pool.execute(
+    `SELECT ENGINE FROM INFORMATION_SCHEMA.TABLES
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'categories'`,
+  );
+  if (tableRows[0]?.ENGINE !== "InnoDB") {
+    await pool.query("ALTER TABLE categories ENGINE=InnoDB");
+  }
+
+  const [invalidCategoryIds] = await pool.execute(
+    "SELECT cat_id FROM categories WHERE cat_id IS NULL OR TRIM(cat_id) = '' LIMIT 1",
+  );
+  if (invalidCategoryIds.length) {
+    throw new Error("Could not consolidate categories: a category ID is empty.");
+  }
+
+  const [indexes] = await pool.execute(
+    `SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME
+     FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'categories'`,
+  );
+  const needsDeduplication = !hasUniqueSingleColumnIndex(indexes, "id") ||
+    !hasUniqueSingleColumnIndex(indexes, "cat_id");
+
+  if (needsDeduplication) {
+    const [references] = await pool.execute(
+      `SELECT TABLE_NAME, COLUMN_NAME
+       FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+       WHERE REFERENCED_TABLE_SCHEMA = DATABASE()
+         AND REFERENCED_TABLE_NAME = 'categories'`,
+    );
+    if (references.length) {
+      throw new Error("Could not consolidate categories while other tables reference category IDs.");
+    }
+
+    const connection = await pool.getConnection();
+    try {
+      await connection.query(`
+        CREATE TEMPORARY TABLE categories_deduplicated (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          cat_id VARCHAR(64) NOT NULL UNIQUE,
+          name VARCHAR(191) NOT NULL,
+          description TEXT NULL,
+          subcategory JSON NOT NULL,
+          images JSON NOT NULL,
+          status VARCHAR(20) NOT NULL DEFAULT 'Active',
+          user_id VARCHAR(255) NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      `);
+      await connection.beginTransaction();
+      await connection.query(`
+        INSERT INTO categories_deduplicated
+          (cat_id, name, description, subcategory, images, status, user_id, created_at, updated_at)
+        SELECT cat_id, name, description, subcategory, images, status, user_id, created_at, updated_at
+        FROM (
+          SELECT categories.*,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY cat_id
+                   ORDER BY COALESCE(JSON_LENGTH(images), 0) DESC,
+                            updated_at DESC, created_at DESC, id DESC
+                 ) AS category_rank
+          FROM categories
+        ) AS ranked_categories
+        WHERE category_rank = 1
+      `);
+      await connection.query("DELETE FROM categories");
+      await connection.query(`
+        INSERT INTO categories
+          (id, cat_id, name, description, subcategory, images, status, user_id, created_at, updated_at)
+        SELECT id, cat_id, name, description, subcategory, images, status, user_id, created_at, updated_at
+        FROM categories_deduplicated
+      `);
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      try {
+        await connection.query("DROP TEMPORARY TABLE IF EXISTS categories_deduplicated");
+      } finally {
+        connection.release();
+      }
+    }
+  }
+
+  const [categoryColumns] = await pool.execute(
+    `SELECT COLUMN_TYPE, EXTRA
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'categories' AND COLUMN_NAME = 'id'`,
+  );
+  if (!categoryColumns.length) {
+    throw new Error("Could not initialize categories: categories.id is missing.");
+  }
+  const [categoryIndexes] = await pool.execute(
+    `SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME
+     FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'categories'`,
+  );
+  if (!hasUniqueSingleColumnIndex(categoryIndexes, "id")) {
+    const hasPrimaryKey = categoryIndexes.some((index) => index.INDEX_NAME === "PRIMARY");
+    await pool.query(
+      hasPrimaryKey
+        ? "ALTER TABLE categories ADD UNIQUE KEY categories_id_unique (id)"
+        : "ALTER TABLE categories ADD PRIMARY KEY (id)",
+    );
+  }
+  if (!/auto_increment/i.test(categoryColumns[0].EXTRA || "")) {
+    await pool.query(
+      `ALTER TABLE categories MODIFY COLUMN id ${categoryColumns[0].COLUMN_TYPE} NOT NULL AUTO_INCREMENT`,
+    );
+  }
+  if (!hasUniqueSingleColumnIndex(categoryIndexes, "cat_id")) {
+    await pool.query("ALTER TABLE categories ADD UNIQUE KEY categories_cat_id_unique (cat_id)");
+  }
+}
+
+async function migrateAppSeedHistory(pool) {
+  const [tableRows] = await pool.execute(
+    `SELECT ENGINE FROM INFORMATION_SCHEMA.TABLES
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_seed_history'`,
+  );
+  if (tableRows[0]?.ENGINE !== "InnoDB") {
+    await pool.query("ALTER TABLE app_seed_history ENGINE=InnoDB");
+  }
+
+  const [indexes] = await pool.execute(
+    `SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME
+     FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'app_seed_history'`,
+  );
+  if (!hasUniqueSingleColumnIndex(indexes, "seed_key")) {
+    const [duplicateKeys] = await pool.execute(
+      `SELECT seed_key
+       FROM app_seed_history
+       GROUP BY seed_key
+       HAVING COUNT(*) > 1
+       LIMIT 1`,
+    );
+    if (duplicateKeys.length) {
+      const connection = await pool.getConnection();
+      try {
+        await connection.query(`
+          CREATE TEMPORARY TABLE app_seed_history_deduplicated (
+            seed_key VARCHAR(100) NOT NULL PRIMARY KEY,
+            seeded_at TIMESTAMP NOT NULL
+          ) ENGINE=InnoDB
+        `);
+        await connection.beginTransaction();
+        await connection.query(`
+          INSERT INTO app_seed_history_deduplicated (seed_key, seeded_at)
+          SELECT seed_key, MAX(seeded_at)
+          FROM app_seed_history
+          GROUP BY seed_key
+        `);
+        await connection.query("DELETE FROM app_seed_history");
+        await connection.query(`
+          INSERT INTO app_seed_history (seed_key, seeded_at)
+          SELECT seed_key, seeded_at FROM app_seed_history_deduplicated
+        `);
+        await connection.commit();
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+      } finally {
+        try {
+          await connection.query("DROP TEMPORARY TABLE IF EXISTS app_seed_history_deduplicated");
+        } finally {
+          connection.release();
+        }
+      }
+    }
+
+    const hasPrimaryKey = indexes.some((index) => index.INDEX_NAME === "PRIMARY");
+    await pool.query(
+      hasPrimaryKey
+        ? "ALTER TABLE app_seed_history ADD UNIQUE KEY app_seed_history_seed_key_unique (seed_key)"
+        : "ALTER TABLE app_seed_history ADD PRIMARY KEY (seed_key)",
+    );
+  }
+}
+
 async function migrateProductStock(pool) {
   const [productStockTables] = await pool.execute(
     `SELECT ENGINE
@@ -657,6 +860,7 @@ async function initializeDatabase(pool) {
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  await migrateCategories(pool);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS banners (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -1470,6 +1674,7 @@ async function initializeDatabase(pool) {
       seeded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  await migrateAppSeedHistory(pool);
   await pool.query(`
     CREATE TABLE IF NOT EXISTS dealers (
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,

@@ -18,6 +18,34 @@ function getCategoryImage(images) {
   }
 }
 
+function getUniqueCategories(categories) {
+  const uniqueCategories = [];
+  const categoryIndexes = new Map();
+
+  for (const category of categories) {
+    const identity = String(category.catId || category.cat_id || category.name || "")
+      .trim()
+      .toLowerCase();
+    if (!identity) {
+      uniqueCategories.push(category);
+      continue;
+    }
+
+    const existingIndex = categoryIndexes.get(identity);
+    if (existingIndex === undefined) {
+      categoryIndexes.set(identity, uniqueCategories.length);
+      uniqueCategories.push(category);
+    } else if (
+      !getCategoryImage(uniqueCategories[existingIndex].images) &&
+      getCategoryImage(category.images)
+    ) {
+      uniqueCategories[existingIndex] = category;
+    }
+  }
+
+  return uniqueCategories;
+}
+
 const HomeCategories = () => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -30,7 +58,7 @@ const HomeCategories = () => {
     if (!Array.isArray(response.data)) {
       throw new Error("The categories response did not contain a category list.");
     }
-    return response.data.filter(categoryHasProducts);
+    return getUniqueCategories(response.data.filter(categoryHasProducts));
   }, []);
 
   useEffect(() => {
