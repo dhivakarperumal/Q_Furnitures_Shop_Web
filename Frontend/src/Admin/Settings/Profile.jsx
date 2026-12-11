@@ -16,7 +16,9 @@ import {
     FiEdit2,
     FiUser,
     FiCalendar,
-    FiLoader
+    FiLoader,
+    FiEye,
+    FiEyeOff
 } from "react-icons/fi";
 
 const Profile = () => {
@@ -32,6 +34,15 @@ const Profile = () => {
     const [currentPwd, setCurrentPwd] = useState("");
     const [newPwd, setNewPwd] = useState("");
     const [confirmPwd, setConfirmPwd] = useState("");
+    const [showPasswords, setShowPasswords] = useState({
+        current: false,
+        new: false,
+        confirm: false
+    });
+
+    const togglePasswordVisibility = (field) => {
+        setShowPasswords((current) => ({ ...current, [field]: !current[field] }));
+    };
 
     const [profileData, setProfileData] = useState({
         username: "",
@@ -562,35 +573,65 @@ const Profile = () => {
 
                             <div>
                                 <label className="text-xs font-bold text-gray-500 mb-1 block">Current Password</label>
-                                <input
-                                    type="password"
-                                    placeholder="Enter current password"
-                                    value={currentPwd}
-                                    onChange={(e) => setCurrentPwd(e.target.value)}
-                                    className="w-full border border-gray-200 px-4 py-2.5 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
-                                />
+                                <div className="relative">
+                                    <input
+                                        type={showPasswords.current ? "text" : "password"}
+                                        placeholder="Enter current password"
+                                        value={currentPwd}
+                                        onChange={(e) => setCurrentPwd(e.target.value)}
+                                        className="w-full border border-gray-200 px-4 py-2.5 pr-12 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => togglePasswordVisibility("current")}
+                                        aria-label={`${showPasswords.current ? "Hide" : "Show"} current password`}
+                                        className="absolute inset-y-0 right-0 flex items-center px-4 text-gray-500 hover:text-gray-800"
+                                    >
+                                        {showPasswords.current ? <FiEyeOff /> : <FiEye />}
+                                    </button>
+                                </div>
                             </div>
 
                             <div>
                                 <label className="text-xs font-bold text-gray-500 mb-1 block">New Password</label>
-                                <input
-                                    type="password"
-                                    placeholder="Minimum 6 characters"
-                                    value={newPwd}
-                                    onChange={(e) => setNewPwd(e.target.value)}
-                                    className="w-full border border-gray-200 px-4 py-2.5 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
-                                />
+                                <div className="relative">
+                                    <input
+                                        type={showPasswords.new ? "text" : "password"}
+                                        placeholder="Minimum 6 characters"
+                                        value={newPwd}
+                                        onChange={(e) => setNewPwd(e.target.value)}
+                                        className="w-full border border-gray-200 px-4 py-2.5 pr-12 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => togglePasswordVisibility("new")}
+                                        aria-label={`${showPasswords.new ? "Hide" : "Show"} new password`}
+                                        className="absolute inset-y-0 right-0 flex items-center px-4 text-gray-500 hover:text-gray-800"
+                                    >
+                                        {showPasswords.new ? <FiEyeOff /> : <FiEye />}
+                                    </button>
+                                </div>
                             </div>
 
                             <div>
                                 <label className="text-xs font-bold text-gray-500 mb-1 block">Confirm Password</label>
-                                <input
-                                    type="password"
-                                    placeholder="Re-enter new password"
-                                    value={confirmPwd}
-                                    onChange={(e) => setConfirmPwd(e.target.value)}
-                                    className="w-full border border-gray-200 px-4 py-2.5 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
-                                />
+                                <div className="relative">
+                                    <input
+                                        type={showPasswords.confirm ? "text" : "password"}
+                                        placeholder="Re-enter new password"
+                                        value={confirmPwd}
+                                        onChange={(e) => setConfirmPwd(e.target.value)}
+                                        className="w-full border border-gray-200 px-4 py-2.5 pr-12 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => togglePasswordVisibility("confirm")}
+                                        aria-label={`${showPasswords.confirm ? "Hide" : "Show"} confirm password`}
+                                        className="absolute inset-y-0 right-0 flex items-center px-4 text-gray-500 hover:text-gray-800"
+                                    >
+                                        {showPasswords.confirm ? <FiEyeOff /> : <FiEye />}
+                                    </button>
+                                </div>
                             </div>
 
                             <button
