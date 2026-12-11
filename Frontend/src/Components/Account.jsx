@@ -10,6 +10,7 @@ import {
   EyeOff,
   Home,
   KeyRound,
+  LocateFixed,
   Layers,
   LoaderCircle,
   LogOut,
@@ -131,6 +132,7 @@ function Account() {
   const [photoUploading, setPhotoUploading] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [addressSaving, setAddressSaving] = useState(false);
+  const [addressLocating, setAddressLocating] = useState(false);
   const [addressActionId, setAddressActionId] = useState(null);
   const [accountDeleting, setAccountDeleting] = useState(false);
   const [addressFormOpen, setAddressFormOpen] = useState(false);
@@ -328,6 +330,77 @@ function Account() {
   function cancelProfileChanges() {
     setProfile(savedProfile);
     setProfileFormError("");
+  }
+
+  async function useCurrentAddressLocation() {
+    if (!navigator.geolocation) {
+      toast.error("Location is not supported by this browser.");
+      return;
+    }
+
+    setAddressLocating(true);
+    try {
+      const position = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 60000,
+        });
+      });
+      const { latitude, longitude } = position.coords;
+      const response = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}`,
+        { headers: { "Accept-Language": "en" } },
+      );
+      if (!response.ok) {
+        throw new Error("Address lookup failed. Please enter your address manually.");
+      }
+
+      const result = await response.json();
+      const address = result.address;
+      if (!address) {
+        throw new Error("Could not find an address for your current location.");
+      }
+
+      const city = address.city || address.town || address.village || address.municipality || address.suburb || "";
+      const streetAddress = [
+        address.house_number,
+        address.road || address.pedestrian || address.footway,
+        address.neighbourhood || address.suburb,
+      ].filter(Boolean).join(", ");
+      const matchedState = [...INDIAN_STATES, ...INDIAN_UNION_TERRITORIES]
+        .find((state) => state.toLowerCase() === address.state?.toLowerCase()) || "";
+      const locationFields = {
+        street_address: (streetAddress || result.name || "").slice(0, 255),
+        city,
+        district: address.state_district || address.county || "",
+        state: matchedState,
+        country: address.country || "",
+        zip_code: address.postcode || "",
+      };
+      if (!Object.values(locationFields).some(Boolean)) {
+        throw new Error("Could not find delivery address details for your current location.");
+      }
+
+      setAddressDraft((current) => ({
+        ...current,
+        ...Object.fromEntries(Object.entries(locationFields).filter(([, value]) => value)),
+      }));
+      toast.success("Address details filled from your current location.");
+    } catch (error) {
+      if (error && typeof error.code === "number") {
+        const messages = {
+          1: "Location permission was denied. Allow location access or enter your address manually.",
+          2: "Your current location is unavailable. Please try again or enter your address manually.",
+          3: "Location request timed out. Please try again.",
+        };
+        toast.error(messages[error.code] || "Unable to get your current location.");
+      } else {
+        toast.error(error.message || "Unable to look up your current address.");
+      }
+    } finally {
+      setAddressLocating(false);
+    }
   }
 
   function startNewAddress() {
@@ -998,9 +1071,23 @@ function Account() {
                                 required
                               />
                             </label>
-                            <label className="block text-xs font-bold sm:col-span-2">
-                              Street address
+                            <div className="sm:col-span-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label htmlFor="address-street" className="text-xs font-bold">Street address</label>
+                                <button
+                                  type="button"
+                                  onClick={useCurrentAddressLocation}
+                                  disabled={addressLocating || addressSaving}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-[#ef7412]/50 px-3 py-1.5 text-xs font-bold text-[#ef7412] transition hover:bg-[#fff7ef] disabled:cursor-not-allowed disabled:opacity-60"
+                                >
+                                  {addressLocating
+                                    ? <LoaderCircle className="animate-spin" size={14} />
+                                    : <LocateFixed size={14} />}
+                                  {addressLocating ? "Finding..." : "Use current location"}
+                                </button>
+                              </div>
                               <input
+                                id="address-street"
                                 className={inputClass}
                                 value={addressDraft.street_address}
                                 maxLength={255}
@@ -1009,7 +1096,7 @@ function Account() {
                                 autoComplete="street-address"
                                 required
                               />
-                            </label>
+                            </div>
                             <label className="block text-xs font-bold">
                               City
                               <input
