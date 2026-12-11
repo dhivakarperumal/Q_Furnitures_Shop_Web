@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Armchair, ArrowRight } from "lucide-react";
+import { Armchair, ChevronDown } from "lucide-react";
 import { Link } from "react-router-dom";
 import api from "../../api";
 import PageContainer from "../CommenComponents/PageContainer";
@@ -22,6 +22,7 @@ const HomeCategories = () => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [showAll, setShowAll] = useState(false);
   const sliderRef = useRef(null);
 
   const requestCategories = useCallback(async () => {
@@ -58,7 +59,7 @@ const HomeCategories = () => {
 
   useEffect(() => {
     const slider = sliderRef.current;
-    if (!slider || loading || error || categories.length < 2) return undefined;
+    if (showAll || !slider || loading || error || categories.length < 2) return undefined;
 
     const intervalId = window.setInterval(() => {
       const maxScroll = slider.scrollWidth - slider.clientWidth;
@@ -81,7 +82,7 @@ const HomeCategories = () => {
     }, 3500);
 
     return () => window.clearInterval(intervalId);
-  }, [categories.length, error, loading]);
+  }, [categories.length, error, loading, showAll]);
 
   const retryCategories = () => {
     setLoading(true);
@@ -104,13 +105,19 @@ const HomeCategories = () => {
           <h2 className="relative pb-3 text-2xl font-black tracking-tight text-[#351d0e] after:absolute after:bottom-0 after:left-0 after:h-1 after:w-20 after:rounded-full after:bg-[#ff7a1a] sm:text-3xl">
             Shop by <span className="text-[#e87424]">Category</span>
           </h2>
-          <Link
-            to="/shop"
+          <button
+            type="button"
+            aria-expanded={showAll}
+            aria-controls="home-categories-list"
+            onClick={() => setShowAll((expanded) => !expanded)}
             className="group flex shrink-0 items-center gap-2 rounded-full border-2 border-[#ff7a1a] px-4 py-2 text-sm font-bold text-[#ff6a00] transition hover:bg-[#ff7a1a] hover:text-white sm:px-5 sm:py-2.5 sm:text-base"
           >
-            See All
-            <ArrowRight size={18} className="transition-transform group-hover:translate-x-0.5" />
-          </Link>
+            {showAll ? "Show Less" : "See All"}
+            <ChevronDown
+              size={18}
+              className={`transition-transform group-hover:translate-y-0.5 ${showAll ? "rotate-180" : ""}`}
+            />
+          </button>
         </div>
 
         {loading ? (
@@ -134,8 +141,11 @@ const HomeCategories = () => {
           </div>
         ) : categories.length ? (
           <div
-            ref={sliderRef}
-            className="flex snap-x snap-mandatory justify-start gap-3 overflow-x-auto scroll-smooth pb-2 sm:gap-4"
+            id="home-categories-list"
+            ref={showAll ? null : sliderRef}
+            className={showAll
+              ? "grid grid-cols-2 gap-3 pb-2 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6 xl:grid-cols-8"
+              : "flex snap-x snap-mandatory justify-start gap-3 overflow-x-auto scroll-smooth pb-2 sm:gap-4"}
             aria-label="Furniture categories"
           >
             {categories.map((category) => {
@@ -144,7 +154,9 @@ const HomeCategories = () => {
               return (
                 <article
                   key={category.catId || category.id || category.name}
-                  className="w-[calc((100%-12px)/2)] shrink-0 snap-start sm:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] xl:w-[calc((100%-112px)/8)]"
+                  className={showAll
+                    ? "min-w-0"
+                    : "w-[calc((100%-12px)/2)] shrink-0 snap-start sm:w-[calc((100%-48px)/4)] lg:w-[calc((100%-80px)/6)] xl:w-[calc((100%-112px)/8)]"}
                 >
                   <Link
                     to={`/shop?category=${encodeURIComponent(category.name)}`}
