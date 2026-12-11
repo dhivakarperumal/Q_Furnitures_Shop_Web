@@ -85,6 +85,7 @@ const Checkout = () => {
   });
   const [submitting, setSubmitting] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [calculatingDelivery, setCalculatingDelivery] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [isLoadingAddresses, setIsLoadingAddresses] = useState(false);
   const [addressSearch, setAddressSearch] = useState("");
@@ -482,6 +483,63 @@ const Checkout = () => {
     }
   };
 
+  const calculateDeliveryFromAddress = async () => {
+    if (
+      !deliverySettings ||
+      deliverySettings.store_latitude == null ||
+      deliverySettings.store_longitude == null
+    ) {
+      toast.error("Store coordinates are not set, so distance-based delivery charges cannot be calculated.");
+      return;
+    }
+
+    const requiredFields = ["street_address", "city", "state", "country", "zip_code"];
+    if (requiredFields.some((field) => !form[field].trim())) {
+      toast.error("Enter the street address, city, state, country, and PIN code before calculating delivery charges.");
+      return;
+    }
+
+    setCalculatingDelivery(true);
+    try {
+      const query = [
+        form.street_address,
+        form.city,
+        form.district,
+        form.state,
+        form.zip_code,
+        form.country,
+      ].filter(Boolean).join(", ");
+      const response = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&q=${encodeURIComponent(query)}`,
+        { headers: { "Accept-Language": "en" } },
+      );
+      if (!response.ok) {
+        throw new Error("Address lookup failed. Please check the address and try again.");
+      }
+
+      const results = await response.json();
+      const latitude = Number(results?.[0]?.lat);
+      const longitude = Number(results?.[0]?.lon);
+      if (
+        !Number.isFinite(latitude) ||
+        latitude < -90 ||
+        latitude > 90 ||
+        !Number.isFinite(longitude) ||
+        longitude < -180 ||
+        longitude > 180
+      ) {
+        throw new Error("Could not locate that address. Check the details or use your current location.");
+      }
+
+      setDeliveryCoordinates({ latitude, longitude });
+      toast.success("Delivery charge calculated from the entered address.");
+    } catch (error) {
+      toast.error(error.message || "Unable to calculate delivery charges for this address.");
+    } finally {
+      setCalculatingDelivery(false);
+    }
+  };
+
   const finishOrder = async (data) => {
     if (!data?.order_id) {
       throw new Error("The order was created but no order number was returned.");
@@ -820,32 +878,45 @@ const Checkout = () => {
                         <h3 className="flex items-center gap-2 text-sm font-bold text-[#351d0e]">
                           <MapPin size={17} className="text-[#ef7412]" /> Delivery Address
                         </h3>
-                        <button
-                          type="button"
-                          onClick={useCurrentLocation}
-                          disabled={locating || submitting}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#ef7412]/50 px-3 py-1.5 text-xs font-bold text-[#ef7412] transition hover:bg-[#fff7ef] disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          {locating ? <LoaderCircle className="animate-spin" size={14} /> : <LocateFixed size={14} />}
-                          {locating ? "Finding..." : "Use Current Location"}
-                        </button>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={calculateDeliveryFromAddress}
+                            disabled={calculatingDelivery || locating || submitting}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#ef7412]/50 px-3 py-1.5 text-xs font-bold text-[#ef7412] transition hover:bg-[#fff7ef] disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {calculatingDelivery
+                              ? <LoaderCircle className="animate-spin" size={14} />
+                              : <Truck size={14} />}
+                            {calculatingDelivery ? "Calculating..." : "Calculate Delivery Charge"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={useCurrentLocation}
+                            disabled={locating || calculatingDelivery || submitting}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#ef7412]/50 px-3 py-1.5 text-xs font-bold text-[#ef7412] transition hover:bg-[#fff7ef] disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {locating ? <LoaderCircle className="animate-spin" size={14} /> : <LocateFixed size={14} />}
+                            {locating ? "Finding..." : "Use Current Location"}
+                          </button>
+                        </div>
                       </div>
                       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                         <label className={`${labelClass} sm:col-span-2 lg:col-span-4`}>
                           Street Address *
-                          <textarea className={fieldClass} name="street_address" value={form.street_address} onChange={updateForm} autoComplete="street-address" placeholder="House/flat no., street, and landmark" rows={2} required maxLength={255} />
+                          <textarea className={fieldClass} name="street_address" value={form.street_address} onChange={updateForm} autoComplete="street-address" placeholder="House/flat no., street, and landmark" rows={2} required maxLength={255} disabled={calculatingDelivery} />
                         </label>
                         <label className={labelClass}>
                           City *
-                          <input className={fieldClass} name="city" value={form.city} onChange={updateForm} autoComplete="address-level2" placeholder="e.g. Chennai" required maxLength={191} />
+                          <input className={fieldClass} name="city" value={form.city} onChange={updateForm} autoComplete="address-level2" placeholder="e.g. Chennai" required maxLength={191} disabled={calculatingDelivery} />
                         </label>
                         <label className={labelClass}>
                           District
-                          <input className={fieldClass} name="district" value={form.district} onChange={updateForm} placeholder="e.g. Chennai" maxLength={191} />
+                          <input className={fieldClass} name="district" value={form.district} onChange={updateForm} placeholder="e.g. Chennai" maxLength={191} disabled={calculatingDelivery} />
                         </label>
                         <label className={labelClass}>
                           State *
-                          <select className={fieldClass} name="state" value={form.state} onChange={updateForm} autoComplete="address-level1" required>
+                          <select className={fieldClass} name="state" value={form.state} onChange={updateForm} autoComplete="address-level1" required disabled={calculatingDelivery}>
                             <option value="" disabled>Select state / UT</option>
                             <optgroup label="States">
                               {INDIAN_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
@@ -857,11 +928,11 @@ const Checkout = () => {
                         </label>
                         <label className={labelClass}>
                           PIN Code *
-                          <input className={fieldClass} name="zip_code" value={form.zip_code} onChange={updateForm} autoComplete="postal-code" placeholder="e.g. 600001" required maxLength={32} />
+                          <input className={fieldClass} name="zip_code" value={form.zip_code} onChange={updateForm} autoComplete="postal-code" placeholder="e.g. 600001" required maxLength={32} disabled={calculatingDelivery} />
                         </label>
                         <label className={`${labelClass} sm:col-span-2 lg:col-span-2`}>
                           Country *
-                          <input className={fieldClass} name="country" value={form.country} onChange={updateForm} autoComplete="country-name" required maxLength={191} />
+                          <input className={fieldClass} name="country" value={form.country} onChange={updateForm} autoComplete="country-name" required maxLength={191} disabled={calculatingDelivery} />
                         </label>
                       </div>
                     </section>
@@ -1069,7 +1140,7 @@ const Checkout = () => {
                         <p className="rounded-lg bg-[#fff7ef] px-3 py-2 text-[11px] leading-5 text-[#8b5a35]">
                           {deliverySettings.store_latitude == null
                             ? "Store coordinates are not set, so distance fees and range checks are unavailable."
-                            : "Share your current location to calculate distance fees and check the delivery range. Manual addresses remain available; the base charge applies without location."}
+                            : "Use Current Location or Calculate Delivery Charge to apply distance fees and check the delivery range. Manual addresses without a lookup use the base charge."}
                         </p>
                       )}
                       {deliveryOutsideRange && (
