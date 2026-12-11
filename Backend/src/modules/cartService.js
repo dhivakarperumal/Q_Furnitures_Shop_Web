@@ -388,6 +388,23 @@ function createCartService(pool) {
       return items;
     },
 
+    async resolveUserId(databaseId, claimedUserId) {
+      if (databaseId != null && /^[1-9]\d*$/.test(String(databaseId))) {
+        const [users] = await pool.execute(
+          "SELECT user_id FROM users WHERE id = ? LIMIT 1",
+          [databaseId],
+        );
+        return users[0]?.user_id || null;
+      }
+
+      if (typeof claimedUserId !== "string" || !claimedUserId) return null;
+      const [users] = await pool.execute(
+        "SELECT user_id FROM users WHERE user_id = ? LIMIT 1",
+        [claimedUserId],
+      );
+      return users[0]?.user_id || null;
+    },
+
     async add(userId, input) {
       if (input.combo_id != null) {
         if (input.product_id != null) throw cartError(400, "Choose either a product or a combo for the cart.");
