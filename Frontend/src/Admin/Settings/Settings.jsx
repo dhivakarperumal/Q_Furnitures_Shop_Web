@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import { QRCodeSVG } from "qrcode.react";
@@ -682,7 +682,7 @@ export default function Settings() {
                 if (activeSection === "delivery" && field.name === "latitude") {
                   const longitudeField = activeSectionData.fields.find((item) => item.name === "longitude");
                   return (
-                    <Fragment key="store-coordinates">
+                    <div key="store-coordinates" className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
                       <div className="flex flex-col justify-center gap-2">
                         <p className="text-xs text-stone-500">Fill the store coordinates from your current location.</p>
                         <button
@@ -697,21 +697,19 @@ export default function Settings() {
                           {gettingStoreLocation ? "Getting location..." : "Use current location"}
                         </button>
                       </div>
-                      <div className="grid gap-4">
+                      <SettingField
+                        field={field}
+                        value={settings[field.name]}
+                        onChange={(value) => updateSetting(field.name, value)}
+                      />
+                      {longitudeField && (
                         <SettingField
-                          field={field}
-                          value={settings[field.name]}
-                          onChange={(value) => updateSetting(field.name, value)}
+                          field={longitudeField}
+                          value={settings[longitudeField.name]}
+                          onChange={(value) => updateSetting(longitudeField.name, value)}
                         />
-                        {longitudeField && (
-                          <SettingField
-                            field={longitudeField}
-                            value={settings[longitudeField.name]}
-                            onChange={(value) => updateSetting(longitudeField.name, value)}
-                          />
-                        )}
-                      </div>
-                    </Fragment>
+                      )}
+                    </div>
                   );
                 }
 
