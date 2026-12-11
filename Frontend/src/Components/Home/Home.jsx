@@ -22,8 +22,8 @@ const Home = () => (
     <CustomFurnitureBanner />
     <TopRatedProducts />
     <OfferProducts />
-    <FestiveSaleBanner />
     <HomeReviews />
+    <FestiveSaleBanner />
   </main>
 );
 
