@@ -220,8 +220,13 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
         coupon,
       );
       normalizeOrder(orderData);
-      const totals = calculateCartTotals(cartItems, appliedTaxSettings.gst_rate, appliedTaxSettings.tax_mode);
-      const amount = Math.round((totals.totalAmount - Number(coupon?.discount_amount || 0)) * 100);
+      const totals = calculateCartTotals(
+        cartItems,
+        appliedTaxSettings.gst_rate,
+        appliedTaxSettings.tax_mode,
+        Number(coupon?.discount_amount || 0),
+      );
+      const amount = Math.round(totals.totalAmount * 100);
       if (amount < 100) {
         return response.status(400).json({ message: "Online payment must be at least ₹1." });
       }
@@ -308,8 +313,13 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
           }
           appliedTaxSettings = { gst_rate: gstRate, tax_mode: taxMode };
           fulfillmentType = paymentFulfillmentType;
-          const totals = calculateCartTotals(cartItems, gstRate, taxMode);
-          return Math.round((totals.totalAmount - Number(coupon?.discount_amount || 0)) * 100);
+          const totals = calculateCartTotals(
+            cartItems,
+            gstRate,
+            taxMode,
+            Number(coupon?.discount_amount || 0),
+          );
+          return Math.round(totals.totalAmount * 100);
         },
       });
 

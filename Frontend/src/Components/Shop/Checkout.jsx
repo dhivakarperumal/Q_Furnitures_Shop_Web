@@ -271,13 +271,13 @@ const Checkout = () => {
     : 0;
   const discountedSubtotal = Math.max(0, Math.round((subtotal - couponDiscount + Number.EPSILON) * 100) / 100);
   const gstAmount = taxSettings
-    ? Math.round(((taxSettings.tax_mode === "Tax Inclusive" ? discountedSubtotal : subtotal) * appliedGstRate /
+    ? Math.round((discountedSubtotal * appliedGstRate /
       (taxSettings.tax_mode === "Tax Inclusive" ? 100 + appliedGstRate : 100) + Number.EPSILON) * 100) / 100
     : null;
   const total = taxSettings
     ? taxSettings.tax_mode === "Tax Inclusive"
       ? discountedSubtotal
-      : Math.max(0, Math.round((subtotal + gstAmount - couponDiscount + Number.EPSILON) * 100) / 100)
+      : Math.round((discountedSubtotal + gstAmount + Number.EPSILON) * 100) / 100
     : null;
 
   const updateForm = (event) => {

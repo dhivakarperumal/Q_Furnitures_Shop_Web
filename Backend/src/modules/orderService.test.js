@@ -43,6 +43,22 @@ test("coupon discounts can be applied only to eligible items while retaining the
   );
 });
 
+test("exclusive GST is charged on the subtotal after a coupon discount", () => {
+  assert.deepEqual(
+    calculateCartTotals([{ price: 31500, quantity: 1 }], 12, "Tax Exclusive", 3150),
+    {
+      subtotal: 31500,
+      discountAmount: 3150,
+      gstAmount: 3402,
+      totalAmount: 31752,
+    },
+  );
+  assert.deepEqual(
+    calculateOrderAmounts(31500, "percentage", 10, 12, "Tax Exclusive", 3150),
+    { discountAmount: 3150, gstAmount: 3402, totalAmount: 31752 },
+  );
+});
+
 test("pickup orders need contact details but do not require or retain an address", () => {
   const order = normalizeOrder({
     ...requiredContactAndItemFields,

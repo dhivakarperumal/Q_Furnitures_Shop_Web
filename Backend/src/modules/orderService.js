@@ -83,17 +83,17 @@ function calculateOrderAmounts(
   const discountedSubtotal = roundCurrency(subtotal - discountAmount);
   const gstAmount = taxMode === "Tax Inclusive"
     ? roundCurrency(discountedSubtotal * gstRate / (100 + gstRate))
-    : roundCurrency(subtotal * gstRate / 100);
+    : roundCurrency(discountedSubtotal * gstRate / 100);
   return {
     discountAmount,
     gstAmount,
     totalAmount: taxMode === "Tax Inclusive"
       ? discountedSubtotal
-      : roundCurrency(subtotal + gstAmount - discountAmount),
+      : roundCurrency(discountedSubtotal + gstAmount),
   };
 }
 
-function calculateCartTotals(items, gstRate = 3, taxMode = "Tax Exclusive") {
+function calculateCartTotals(items, gstRate = 3, taxMode = "Tax Exclusive", discountAmount = 0) {
   if (!Array.isArray(items) || items.length === 0 || items.length > 100) {
     throw requestError(400, "Add between 1 and 100 cart items.");
   }
@@ -110,7 +110,7 @@ function calculateCartTotals(items, gstRate = 3, taxMode = "Tax Exclusive") {
 
   return {
     subtotal,
-    ...calculateOrderAmounts(subtotal, "percentage", 0, gstRate, taxMode),
+    ...calculateOrderAmounts(subtotal, "fixed", discountAmount, gstRate, taxMode),
   };
 }
 
