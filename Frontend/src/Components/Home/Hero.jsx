@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import api from "../../api";
@@ -39,6 +39,8 @@ const Hero = () => {
   const [loadError, setLoadError] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const [hasFocus, setHasFocus] = useState(false);
+  const [isTouching, setIsTouching] = useState(false);
+  const touchStart = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -78,6 +80,7 @@ const Hero = () => {
       loadError ||
       banners.length < 2 ||
       hasFocus ||
+      isTouching ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       return undefined;
@@ -88,7 +91,7 @@ const Hero = () => {
     }, 6000);
 
     return () => window.clearInterval(timer);
-  }, [banners.length, hasFocus, loadError, loading]);
+  }, [banners.length, hasFocus, isTouching, loadError, loading]);
 
   const banner = banners[currentIndex];
   const links = useMemo(() => banner ? getBannerLinks(banner) : [], [banner]);
@@ -102,6 +105,31 @@ const Hero = () => {
   const mobileImage = imageFailed
     ? ""
     : resolveMediaUrl(banner?.mobile_image || banner?.desktop_image || "");
+
+  const handleTouchStart = (event) => {
+    if (banners.length < 2 || !event.touches[0]) return;
+    touchStart.current = {
+      x: event.touches[0].clientX,
+      y: event.touches[0].clientY,
+    };
+    setIsTouching(true);
+  };
+
+  const handleTouchEnd = (event) => {
+    const start = touchStart.current;
+    const touch = event.changedTouches[0];
+    touchStart.current = null;
+    setIsTouching(false);
+    if (!start || !touch || banners.length < 2) return;
+
+    const deltaX = touch.clientX - start.x;
+    const deltaY = touch.clientY - start.y;
+    if (Math.abs(deltaX) < 48 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+
+    setCurrentIndex((index) =>
+      (index + (deltaX < 0 ? 1 : -1) + banners.length) % banners.length
+    );
+  };
 
   const renderLink = (link, index) => {
     const className = index === 0
@@ -124,11 +152,14 @@ const Hero = () => {
       <section
         aria-label="Featured furniture promotions"
         aria-roledescription="carousel"
-        className="relative isolate overflow-hidden bg-[#f4eadc] text-secondary-dark"
+        className="relative isolate touch-pan-y overflow-hidden bg-[#f4eadc] text-secondary-dark"
         onFocusCapture={() => setHasFocus(true)}
         onBlurCapture={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setHasFocus(false);
         }}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
       >
         {banner && !imageFailed && (
           <picture>
