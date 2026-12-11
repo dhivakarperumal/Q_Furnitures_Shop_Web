@@ -53,7 +53,14 @@ function createCouponService(pool) {
   return {
     async list() {
       const [rows] = await pool.execute(
-        `SELECT ${COUPON_COLUMNS} FROM coupons ORDER BY created_at DESC, id DESC`,
+        `SELECT ${COUPON_COLUMNS},
+                CASE
+                  WHEN status <> 'active' THEN 'inactive'
+                  WHEN start_date > NOW() THEN 'scheduled'
+                  WHEN expiry_date < NOW() THEN 'expired'
+                  ELSE 'active'
+                END AS effective_status
+         FROM coupons ORDER BY created_at DESC, id DESC`,
       );
       return rows;
     },

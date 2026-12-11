@@ -68,14 +68,11 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
 
-function getCouponStatus(coupon, now) {
-  if (coupon.status !== "active") return "inactive";
-  const startTime = new Date(coupon.start_date).getTime();
-  const expiryTime = new Date(coupon.expiry_date).getTime();
-  if (!Number.isFinite(startTime) || !Number.isFinite(expiryTime)) return "inactive";
-  if (now < startTime) return "scheduled";
-  if (now > expiryTime) return "expired";
-  return "active";
+function getCouponStatus(coupon) {
+  if (["active", "inactive", "expired", "scheduled"].includes(coupon.effective_status)) {
+    return coupon.effective_status;
+  }
+  return coupon.status === "active" ? "active" : "inactive";
 }
 
 function getCouponStatusClass(status) {
@@ -100,7 +97,6 @@ function Coupons() {
   const [currentPage, setCurrentPage] = useState(1);
   const [viewMode, setViewMode] = useState("table");
   const [formData, setFormData] = useState(emptyCoupon);
-  const [currentTime, setCurrentTime] = useState(Date.now());
 
   const fetchCoupons = async () => {
     try {
@@ -159,11 +155,6 @@ function Coupons() {
   useEffect(() => {
     fetchCoupons();
     fetchOptions();
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setCurrentTime(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -245,7 +236,7 @@ function Coupons() {
         const query = searchTerm.trim().toLowerCase();
         const matchesSearch = !query || [entry.code, entry.name]
           .some((value) => String(value || "").toLowerCase().includes(query));
-        const effectiveStatus = getCouponStatus(entry, currentTime);
+        const effectiveStatus = getCouponStatus(entry);
         return matchesSearch && (statusFilter === "All" || effectiveStatus === statusFilter);
       });
       setCurrentPage((page) => Math.min(page, Math.ceil(remainingFiltered.length / 10) || 1));
@@ -262,12 +253,12 @@ function Coupons() {
     const query = searchTerm.trim().toLowerCase();
     const matchesSearch = !query || [coupon.code, coupon.name]
       .some((value) => String(value || "").toLowerCase().includes(query));
-    const effectiveStatus = getCouponStatus(coupon, currentTime);
+    const effectiveStatus = getCouponStatus(coupon);
     return matchesSearch && (statusFilter === "All" || effectiveStatus === statusFilter);
   });
   const totalPages = Math.ceil(filteredCoupons.length / 10) || 1;
   const currentCoupons = filteredCoupons.slice((currentPage - 1) * 10, currentPage * 10);
-  const activeCount = coupons.filter((coupon) => getCouponStatus(coupon, currentTime) === "active").length;
+  const activeCount = coupons.filter((coupon) => getCouponStatus(coupon) === "active").length;
   const inactiveCount = coupons.length - activeCount;
 
   if (loading) {
@@ -371,7 +362,7 @@ function Coupons() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {currentCoupons.length ? currentCoupons.map((coupon, index) => {
-                  const effectiveStatus = getCouponStatus(coupon, currentTime);
+                  const effectiveStatus = getCouponStatus(coupon);
                   return (
                     <tr key={coupon.id} className="group transition-colors hover:bg-gray-50/50">
                       <td className="px-4 py-4 text-sm font-bold text-gray-500">{(currentPage - 1) * 10 + index + 1}</td>
@@ -404,7 +395,7 @@ function Coupons() {
       ) : (
         <section className="mb-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {currentCoupons.length ? currentCoupons.map((coupon) => {
-            const effectiveStatus = getCouponStatus(coupon, currentTime);
+            const effectiveStatus = getCouponStatus(coupon);
             return (
               <article key={coupon.id} className="flex h-full flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition-all hover:shadow-md">
                 <div className="mb-4 flex items-start justify-between gap-3">

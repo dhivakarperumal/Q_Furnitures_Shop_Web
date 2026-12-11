@@ -103,3 +103,19 @@ test("rejects coupons that exceed the customer's usage limit", async () => {
     { status: 400, message: "You have already used this coupon the maximum number of times." },
   );
 });
+
+test("admin coupon listing exposes a date-aware effective status", async () => {
+  let listQuery = "";
+  const service = createCouponService({
+    async execute(sql) {
+      listQuery = sql;
+      return [[{ id: 11, status: "active", effective_status: "expired" }]];
+    },
+  });
+
+  const coupons = await service.list();
+
+  assert.match(listQuery, /expiry_date < NOW\(\)/);
+  assert.equal(coupons[0].status, "active");
+  assert.equal(coupons[0].effective_status, "expired");
+});
