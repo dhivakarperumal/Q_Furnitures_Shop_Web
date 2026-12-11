@@ -9,9 +9,6 @@ const HomeReviews = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const sliderRef = useRef(null);
-  const loopedReviews = Array.from({ length: reviews.length > 1 ? 3 : 1 }, (_, loopIndex) =>
-    reviews.map((review) => ({ review, loopIndex })),
-  ).flat();
 
   useEffect(() => {
     let active = true;
@@ -48,23 +45,6 @@ const HomeReviews = () => {
     });
   };
 
-  const handleReviewScroll = () => {
-    const slider = sliderRef.current;
-    const firstClone = slider?.children.item(reviews.length);
-    if (!slider || !firstClone) return;
-
-    const loopBoundary = slider.scrollLeft +
-      firstClone.getBoundingClientRect().left -
-      slider.getBoundingClientRect().left;
-    if (slider.scrollLeft < loopBoundary) return;
-
-    slider.style.scrollBehavior = "auto";
-    slider.scrollLeft -= loopBoundary;
-    window.requestAnimationFrame(() => {
-      slider.style.scrollBehavior = "";
-    });
-  };
-
   useEffect(() => {
     if (
       loading ||
@@ -80,11 +60,16 @@ const HomeReviews = () => {
       const currentCard = slider?.firstElementChild;
       if (!slider || !currentCard) return;
 
+      const maxScrollLeft = slider.scrollWidth - slider.clientWidth;
+      if (maxScrollLeft <= 0) return;
+
       const gap = Number.parseFloat(window.getComputedStyle(slider).columnGap) || 0;
-      slider.scrollBy({
-        left: currentCard.getBoundingClientRect().width + gap,
-        behavior: "smooth",
-      });
+      const nextScrollLeft = slider.scrollLeft + currentCard.getBoundingClientRect().width + gap;
+      if (nextScrollLeft >= maxScrollLeft - 1) {
+        slider.scrollTo({ left: 0, behavior: "smooth" });
+      } else {
+        slider.scrollTo({ left: nextScrollLeft, behavior: "smooth" });
+      }
     }, 4000);
 
     return () => window.clearInterval(timer);
@@ -136,15 +121,17 @@ const HomeReviews = () => {
         ) : (
           <div
             ref={sliderRef}
-            onScroll={handleReviewScroll}
             className="flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-smooth pb-3"
             aria-label="Customer reviews"
           >
-            {loopedReviews.map(({ review, loopIndex }) => (
+            {reviews.map((review) => (
               <div
-                key={`${loopIndex}-${review.id}`}
-                aria-hidden={loopIndex > 0}
-                className="w-[min(85vw,360px)] shrink-0 snap-start sm:w-[calc((100%-1rem)/2)] lg:w-[calc((100%-2rem)/3)] xl:w-[calc((100%-3rem)/4)]"
+                key={review.id}
+                className={`w-[min(85vw,360px)] shrink-0 snap-start sm:w-[calc((100%-1rem)/2)] ${
+                  reviews.length <= 2
+                    ? "lg:w-[calc((100%-1rem)/2)] xl:w-[calc((100%-1rem)/2)]"
+                    : "lg:w-[calc((100%-2rem)/3)] xl:w-[calc((100%-3rem)/4)]"
+                }`}
               >
                 <article className="flex h-full flex-col rounded-2xl border border-[#eee4d8] bg-[#fcfaf7] p-5 sm:p-6">
                   <div className="flex items-center gap-1" aria-label={`${review.rating} out of 5 stars`}>
