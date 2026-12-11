@@ -197,8 +197,14 @@ const Profile = () => {
             toast.error("Enter your current password");
             return;
         }
-        if (newPwd.length < 6) {
-            toast.error("New password must be at least 6 characters");
+        if (
+            newPwd.length < 8
+            || newPwd.length > 72
+            || !/[A-Z]/.test(newPwd)
+            || !/\d/.test(newPwd)
+            || !/[^A-Za-z0-9]/.test(newPwd)
+        ) {
+            toast.error("New password must be 8 to 72 characters and include an uppercase letter, a number, and a special character");
             return;
         }
         if (newPwd !== confirmPwd) {
@@ -208,7 +214,7 @@ const Profile = () => {
 
         try {
             setChangingPwd(true);
-            await api.put(`/auth/profile/${user?.id}/password`, {
+            await api.put("/users/me/password", {
                 currentPassword: currentPwd,
                 newPassword: newPwd
             });
@@ -597,8 +603,9 @@ const Profile = () => {
                                 <div className="relative">
                                     <input
                                         type={showPasswords.new ? "text" : "password"}
-                                        placeholder="Minimum 6 characters"
+                                        placeholder="8+ characters, uppercase, number & symbol"
                                         value={newPwd}
+                                        maxLength={72}
                                         onChange={(e) => setNewPwd(e.target.value)}
                                         className="w-full border border-gray-200 px-4 py-2.5 pr-12 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
                                     />
