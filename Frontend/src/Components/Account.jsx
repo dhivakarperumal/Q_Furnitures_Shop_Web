@@ -980,6 +980,7 @@ function Account() {
                                 value={addressDraft.customer_name}
                                 maxLength={120}
                                 onChange={(event) => setAddressDraft((current) => ({ ...current, customer_name: event.target.value }))}
+                                placeholder="Enter your full name"
                                 autoComplete="name"
                                 required
                               />
@@ -992,6 +993,7 @@ function Account() {
                                 value={addressDraft.customer_phone}
                                 maxLength={32}
                                 onChange={(event) => setAddressDraft((current) => ({ ...current, customer_phone: event.target.value }))}
+                                placeholder="e.g. 9876543210"
                                 autoComplete="tel"
                                 required
                               />
@@ -1003,6 +1005,7 @@ function Account() {
                                 value={addressDraft.street_address}
                                 maxLength={255}
                                 onChange={(event) => setAddressDraft((current) => ({ ...current, street_address: event.target.value }))}
+                                placeholder="House number, street, area, landmark"
                                 autoComplete="street-address"
                                 required
                               />
@@ -1014,6 +1017,7 @@ function Account() {
                                 value={addressDraft.city}
                                 maxLength={191}
                                 onChange={(event) => setAddressDraft((current) => ({ ...current, city: event.target.value }))}
+                                placeholder="e.g. Chennai"
                                 autoComplete="address-level2"
                                 required
                               />
@@ -1025,6 +1029,7 @@ function Account() {
                                 value={addressDraft.district}
                                 maxLength={191}
                                 onChange={(event) => setAddressDraft((current) => ({ ...current, district: event.target.value }))}
+                                placeholder="e.g. Chennai"
                               />
                             </label>
                             <label className="block text-xs font-bold">
@@ -1052,6 +1057,7 @@ function Account() {
                                 value={addressDraft.country}
                                 maxLength={191}
                                 onChange={(event) => setAddressDraft((current) => ({ ...current, country: event.target.value }))}
+                                placeholder="e.g. India"
                                 autoComplete="country-name"
                                 required
                               />
@@ -1063,6 +1069,7 @@ function Account() {
                                 value={addressDraft.zip_code}
                                 maxLength={32}
                                 onChange={(event) => setAddressDraft((current) => ({ ...current, zip_code: event.target.value }))}
+                                placeholder="e.g. 600001"
                                 autoComplete="postal-code"
                                 required
                               />
