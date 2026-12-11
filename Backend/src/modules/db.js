@@ -117,6 +117,148 @@ async function ensureForeignKeyParentIds(pool) {
   }
 }
 
+async function migrateProductStock(pool) {
+  const [productStockTables] = await pool.execute(
+    `SELECT ENGINE
+     FROM INFORMATION_SCHEMA.TABLES
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_stock'`,
+  );
+  if (productStockTables[0]?.ENGINE !== "InnoDB") {
+    await pool.query("ALTER TABLE product_stock ENGINE=InnoDB");
+  }
+
+  const [orphanRows] = await pool.execute(
+    `SELECT product_stock.product_id
+     FROM product_stock
+     LEFT JOIN products ON products.id = product_stock.product_id
+     WHERE products.id IS NULL
+     LIMIT 1`,
+  );
+  if (orphanRows.length) {
+    throw new Error(
+      `Could not consolidate product stock: product ${orphanRows[0].product_id} does not exist.`,
+    );
+  }
+
+  const [duplicateRows] = await pool.execute(
+    `SELECT product_id
+     FROM product_stock
+     GROUP BY product_id
+     HAVING COUNT(*) > 1
+     LIMIT 1`,
+  );
+  if (duplicateRows.length) {
+    const connection = await pool.getConnection();
+    try {
+      await connection.query(`
+        CREATE TEMPORARY TABLE product_stock_deduplicated (
+          product_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+          available_stock INT NOT NULL,
+          reserved_stock INT UNSIGNED NOT NULL,
+          damaged_stock INT UNSIGNED NOT NULL,
+          minimum_stock INT UNSIGNED NOT NULL,
+          stock_type VARCHAR(32) NOT NULL,
+          deduction_rule VARCHAR(16) NOT NULL,
+          updated_at TIMESTAMP NOT NULL
+        ) ENGINE=InnoDB
+      `);
+      await connection.beginTransaction();
+      await connection.query(`
+        INSERT INTO product_stock_deduplicated
+          (product_id, available_stock, reserved_stock, damaged_stock, minimum_stock,
+           stock_type, deduction_rule, updated_at)
+        SELECT product_id, available_stock, reserved_stock, damaged_stock, minimum_stock,
+               stock_type, deduction_rule, updated_at
+        FROM (
+          SELECT product_stock.*,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY product_stock.product_id
+                   ORDER BY (product_stock.available_stock = products.total_stock) DESC,
+                            product_stock.updated_at DESC,
+                            product_stock.stock_type DESC,
+                            product_stock.deduction_rule DESC,
+                            product_stock.reserved_stock DESC,
+                            product_stock.damaged_stock DESC,
+                            product_stock.minimum_stock DESC
+                 ) AS stock_rank
+          FROM product_stock
+          INNER JOIN products ON products.id = product_stock.product_id
+        ) AS ranked_product_stock
+        WHERE stock_rank = 1
+      `);
+      await connection.query("DELETE FROM product_stock");
+      await connection.query(`
+        INSERT INTO product_stock
+          (product_id, available_stock, reserved_stock, damaged_stock, minimum_stock,
+           stock_type, deduction_rule, updated_at)
+        SELECT product_id, available_stock, reserved_stock, damaged_stock, minimum_stock,
+               stock_type, deduction_rule, updated_at
+        FROM product_stock_deduplicated
+      `);
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      try {
+        await connection.query("DROP TEMPORARY TABLE IF EXISTS product_stock_deduplicated");
+      } finally {
+        connection.release();
+      }
+    }
+  }
+
+  const [productStockIndexes] = await pool.execute(
+    `SELECT INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME
+     FROM INFORMATION_SCHEMA.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_stock'`,
+  );
+  const productIdIndexes = new Map();
+  for (const index of productStockIndexes) {
+    if (!productIdIndexes.has(index.INDEX_NAME)) {
+      productIdIndexes.set(index.INDEX_NAME, {
+        isUnique: Number(index.NON_UNIQUE) === 0,
+        columnCount: 0,
+        startsWithProductId: false,
+      });
+    }
+    const indexDetails = productIdIndexes.get(index.INDEX_NAME);
+    indexDetails.columnCount += 1;
+    indexDetails.startsWithProductId ||=
+      Number(index.SEQ_IN_INDEX) === 1 && index.COLUMN_NAME === "product_id";
+  }
+  const hasUniqueProductIdIndex = [...productIdIndexes.values()].some(
+    (index) => index.isUnique && index.columnCount === 1 && index.startsWithProductId,
+  );
+  if (!hasUniqueProductIdIndex) {
+    const hasPrimaryKey = productStockIndexes.some((index) => index.INDEX_NAME === "PRIMARY");
+    await pool.query(
+      hasPrimaryKey
+        ? "ALTER TABLE product_stock ADD UNIQUE KEY product_stock_product_id_unique (product_id)"
+        : "ALTER TABLE product_stock ADD PRIMARY KEY (product_id)",
+    );
+  }
+
+  const [productStockForeignKeys] = await pool.execute(
+    `SELECT CONSTRAINT_NAME
+     FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_stock'
+       AND COLUMN_NAME = 'product_id' AND REFERENCED_TABLE_NAME = 'products'`,
+  );
+  if (!productStockForeignKeys.length) {
+    await pool.query(
+      `ALTER TABLE product_stock
+       ADD CONSTRAINT product_stock_product_fk
+       FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE`,
+    );
+  }
+  if (!productStockIndexes.some((index) => index.INDEX_NAME === "product_stock_alert_idx")) {
+    await pool.query(
+      "ALTER TABLE product_stock ADD KEY product_stock_alert_idx (available_stock, minimum_stock)",
+    );
+  }
+}
+
 function parseLegacyOrderItems(value, orderId) {
   let items = value;
   if (typeof items === "string") {
@@ -1230,6 +1372,7 @@ async function initializeDatabase(pool) {
       KEY product_stock_alert_idx (available_stock, minimum_stock)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+  await migrateProductStock(pool);
   await migrateFavoriteDetails(pool);
   await migratePrimaryImages(pool);
   for (const table of [
