@@ -17,15 +17,16 @@ function checkoutItems(cartItems) {
   }));
 }
 
-function checkoutPayload(body, userId, cartItems, paymentMethod, taxSettings) {
+function checkoutPayload(body, userId, cartItems, paymentMethod, taxSettings, coupon = null) {
   return {
     ...body,
     user_id: userId,
     order_type: "Shop",
     fulfillment_type: body.fulfillment_type == null ? "Delivery" : body.fulfillment_type,
     status: "Order Placed",
-    discount_type: "percentage",
-    discount_value: 0,
+    discount_type: coupon?.discount_type || "percentage",
+    discount_value: coupon?.discount_value || 0,
+    coupon_code: coupon?.code || null,
     gst_rate: taxSettings.gst_rate,
     tax_mode: taxSettings.tax_mode,
     payment_method: paymentMethod,
@@ -60,7 +61,42 @@ function parseId(value) {
   return Number(value);
 }
 
-function createOrderRouter(orderService, cartService, razorpayService, taxSettingsService) {
+function couponFromPaymentOrder(gatewayOrder) {
+  const notes = gatewayOrder.notes || {};
+  const code = String(notes.coupon_code || "");
+  if (!code) {
+    if (Number(notes.coupon_discount_amount || 0) !== 0) {
+      const error = new Error("The payment order has invalid coupon details. Please contact support.");
+      error.status = 409;
+      throw error;
+    }
+    return null;
+  }
+
+  const id = Number(notes.coupon_id);
+  const discountType = notes.coupon_discount_type;
+  const discountValue = Number(notes.coupon_discount_value);
+  const discountAmount = Number(notes.coupon_discount_amount);
+  if (!/^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(code) ||
+      !Number.isSafeInteger(id) || id < 1 ||
+      !["percentage", "fixed"].includes(discountType) ||
+      !Number.isFinite(discountValue) || discountValue <= 0 ||
+      (discountType === "percentage" && discountValue > 100) ||
+      !Number.isFinite(discountAmount) || discountAmount <= 0) {
+    const error = new Error("The payment order has invalid coupon details. Please contact support.");
+    error.status = 409;
+    throw error;
+  }
+  return {
+    id,
+    code,
+    discount_type: discountType,
+    discount_value: discountValue,
+    discount_amount: discountAmount,
+  };
+}
+
+function createOrderRouter(orderService, cartService, razorpayService, taxSettingsService, couponService) {
   const router = express.Router();
   const requireAdminAccess = [requireAuthentication, requireAdmin];
 
@@ -69,6 +105,17 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
       return cartService.resolveBuyNowItems(request.auth.user_id, request.body.buy_now_items);
     }
     return cartService.list(request.auth.user_id);
+  }
+
+  async function getAppliedCoupon(request, cartItems) {
+    const code = request.body?.coupon_code;
+    if (code == null || code === "") return null;
+    if (!couponService) {
+      const error = new Error("Coupon checkout is unavailable.");
+      error.status = 503;
+      throw error;
+    }
+    return couponService.applyForCheckout(code, request.auth.user_id, cartItems);
   }
 
   function stripCheckoutMode(body) {
@@ -90,6 +137,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
         return response.status(400).json({ message: "Your cart is empty." });
       }
 
+      const coupon = await getAppliedCoupon(request, cartItems);
       const taxSettings = await taxSettingsService.getSettings();
       const orderData = checkoutPayload(
         stripCheckoutMode(request.body),
@@ -100,12 +148,47 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
           gst_rate: taxSettings.gst_enabled ? taxSettings.gst_rate : 0,
           tax_mode: taxSettings.tax_mode,
         },
+        coupon,
       );
       normalizeOrder(orderData);
-      const order = await orderService.create(orderData, { useCartPrices: true });
+      const order = await orderService.create(orderData, {
+        useCartPrices: true,
+        ...(coupon ? { coupon } : {}),
+      });
       return response.status(201).json(order);
     } catch (error) {
       if ([400, 404, 409, 502, 503].includes(error.status)) {
+        return response.status(error.status).json({ message: error.message });
+      }
+      return next(error);
+    }
+  });
+
+  router.post("/checkout/apply-coupon", requireAuthentication, async (request, response, next) => {
+    try {
+      if (!request.body || typeof request.body !== "object" || Array.isArray(request.body)) {
+        return response.status(400).json({ message: "Coupon data must be an object." });
+      }
+      if (!request.auth?.user_id) {
+        return response.status(401).json({ message: "Sign in to apply a coupon." });
+      }
+      if (typeof request.body.coupon_code !== "string" || !request.body.coupon_code.trim()) {
+        return response.status(400).json({ message: "Enter a coupon code." });
+      }
+      const cartItems = await getCheckoutItems(request);
+      const coupon = await getAppliedCoupon(request, cartItems);
+      return response.json({
+        coupon: {
+          code: coupon.code,
+          name: coupon.name,
+          discount_type: coupon.discount_type,
+          discount_value: coupon.discount_value,
+          eligible_subtotal: coupon.eligible_subtotal,
+          discount_amount: coupon.discount_amount,
+        },
+      });
+    } catch (error) {
+      if ([400, 401, 404, 409, 503].includes(error.status)) {
         return response.status(error.status).json({ message: error.message });
       }
       return next(error);
@@ -122,15 +205,23 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
       }
 
       const cartItems = await getCheckoutItems(request);
+      const coupon = await getAppliedCoupon(request, cartItems);
       const taxSettings = await taxSettingsService.getSettings();
       const appliedTaxSettings = {
         gst_rate: taxSettings.gst_enabled ? taxSettings.gst_rate : 0,
         tax_mode: taxSettings.tax_mode,
       };
-      const orderData = checkoutPayload(stripCheckoutMode(request.body), request.auth.user_id, cartItems, "Online", appliedTaxSettings);
+      const orderData = checkoutPayload(
+        stripCheckoutMode(request.body),
+        request.auth.user_id,
+        cartItems,
+        "Online",
+        appliedTaxSettings,
+        coupon,
+      );
       normalizeOrder(orderData);
       const totals = calculateCartTotals(cartItems, appliedTaxSettings.gst_rate, appliedTaxSettings.tax_mode);
-      const amount = Math.round(totals.totalAmount * 100);
+      const amount = Math.round((totals.totalAmount - Number(coupon?.discount_amount || 0)) * 100);
       if (amount < 100) {
         return response.status(400).json({ message: "Online payment must be at least ₹1." });
       }
@@ -141,6 +232,11 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
         gst_rate: String(appliedTaxSettings.gst_rate),
         tax_mode: appliedTaxSettings.tax_mode,
         fulfillment_type: orderData.fulfillment_type,
+        coupon_code: coupon?.code || "",
+        coupon_id: coupon ? String(coupon.id) : "",
+        coupon_discount_amount: coupon ? String(coupon.discount_amount) : "0",
+        coupon_discount_type: coupon?.discount_type || "",
+        coupon_discount_value: coupon ? String(coupon.discount_value) : "0",
       });
 
       return response.status(201).json({
@@ -185,6 +281,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
         auth: { user_id: userId },
         body: request.body,
       });
+      let coupon = null;
       let appliedTaxSettings;
       let fulfillmentType;
       const { payment, order: gatewayOrder } = await razorpayService.verifyPayment({
@@ -198,6 +295,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
             error.status = 409;
             throw error;
           }
+          coupon = couponFromPaymentOrder(gatewayOrder);
           const gstRate = Number(gatewayOrder.notes?.gst_rate);
           const taxMode = gatewayOrder.notes?.tax_mode;
           const paymentFulfillmentType = gatewayOrder.notes?.fulfillment_type;
@@ -211,7 +309,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
           appliedTaxSettings = { gst_rate: gstRate, tax_mode: taxMode };
           fulfillmentType = paymentFulfillmentType;
           const totals = calculateCartTotals(cartItems, gstRate, taxMode);
-          return Math.round(totals.totalAmount * 100);
+          return Math.round((totals.totalAmount - Number(coupon?.discount_amount || 0)) * 100);
         },
       });
 
@@ -226,6 +324,7 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
         cartItems,
         "Online",
         appliedTaxSettings,
+        coupon,
       );
       normalizeOrder(orderData);
       const paymentMethod = ["upi", "card"].includes(String(payment.method).toLowerCase())
@@ -240,6 +339,8 @@ function createOrderRouter(orderService, cartService, razorpayService, taxSettin
             paymentStatus: "Paid",
             razorpayOrderId: gatewayOrder.id,
             razorpayPaymentId: payment.id,
+            ...(coupon ? { coupon } : {}),
+            ...(coupon ? { couponSnapshot: true } : {}),
           },
         );
       } catch (error) {

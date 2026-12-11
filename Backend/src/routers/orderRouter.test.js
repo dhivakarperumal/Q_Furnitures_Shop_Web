@@ -9,14 +9,16 @@ test("checkout orders and Razorpay totals use server-side tax settings", async (
   const previousSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = secret;
   const createdOrders = [];
+  const createdOrderOptions = [];
   let gatewayOrderInput;
   let verifiedAmount;
   const app = express();
   app.use(express.json());
   app.use("/api/orders", createOrderRouter(
     {
-      async create(order) {
+      async create(order, options) {
         createdOrders.push(order);
+        createdOrderOptions.push(options);
         return { order_id: "ORD0001" };
       },
       async getByRazorpayPaymentId() {
@@ -53,6 +55,30 @@ test("checkout orders and Razorpay totals use server-side tax settings", async (
     {
       async getSettings() {
         return { gst_enabled: true, gst_rate: 18, tax_mode: "Tax Inclusive" };
+      },
+    },
+    {
+      async applyForCheckout(code, userId, items) {
+        assert.equal(userId, "customer-1");
+        assert.equal(items.length, 1);
+        assert.equal(code, "SAVE10");
+        return {
+          id: 5,
+          code: "SAVE10",
+          name: "Ten rupees off",
+          discount_type: "fixed",
+          discount_value: 10,
+          min_order_value: 0,
+          usage_limit_global: null,
+          usage_limit_per_customer: 1,
+          usage_count: 0,
+          coupon_scope: "all",
+          applicable_product_ids: [],
+          applicable_category_ids: [],
+          applicable_subcategory_ids: [],
+          eligible_subtotal: 118,
+          discount_amount: 10,
+        };
       },
     },
   ));
@@ -145,4 +171,48 @@ test("checkout orders and Razorpay totals use server-side tax settings", async (
   assert.equal(verifiedPickup.status, 201);
   assert.equal(verifiedAmount, 11800);
   assert.equal(createdOrders[2].fulfillment_type, "Pickup");
+
+  const applyCouponResponse = await fetch(`${baseUrl}/apply-coupon`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ...pickupBody, coupon_code: "SAVE10" }),
+  });
+  assert.equal(applyCouponResponse.status, 200);
+  assert.equal((await applyCouponResponse.json()).coupon.discount_amount, 10);
+
+  const cashCouponOrder = await fetch(baseUrl, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ...pickupBody, coupon_code: "SAVE10" }),
+  });
+  assert.equal(cashCouponOrder.status, 201);
+  assert.equal(createdOrders[3].discount_type, "fixed");
+  assert.equal(createdOrders[3].discount_value, 10);
+  assert.equal(createdOrders[3].coupon_code, "SAVE10");
+  assert.equal(createdOrderOptions[3].coupon.discount_amount, 10);
+
+  const couponPaymentOrder = await fetch(`${baseUrl}/payment-order`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ...pickupBody, coupon_code: "SAVE10" }),
+  });
+  assert.equal(couponPaymentOrder.status, 201);
+  assert.equal(gatewayOrderInput.amount, 10800);
+  assert.equal(gatewayOrderInput.notes.coupon_code, "SAVE10");
+  const couponPaymentOrderData = await couponPaymentOrder.json();
+  const verifiedCouponOrder = await fetch(`${baseUrl}/verify-payment`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      ...pickupBody,
+      coupon_code: "SAVE10",
+      razorpay_order_id: couponPaymentOrderData.order_id,
+      razorpay_payment_id: "razorpay-coupon-payment",
+      razorpay_signature: "signature",
+    }),
+  });
+  assert.equal(verifiedCouponOrder.status, 201);
+  assert.equal(verifiedAmount, 10800);
+  assert.equal(createdOrders[4].coupon_code, "SAVE10");
+  assert.equal(createdOrderOptions[4].couponSnapshot, true);
 });

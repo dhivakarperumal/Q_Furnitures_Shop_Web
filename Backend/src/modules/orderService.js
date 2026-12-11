@@ -47,10 +47,36 @@ function readDateTime(value, field) {
   return date.toISOString().slice(0, 19).replace("T", " ");
 }
 
-function calculateOrderAmounts(subtotal, discountType, discountValue, gstRate, taxMode = "Tax Exclusive") {
-  const discountAmount = discountType === "percentage"
-    ? roundCurrency(subtotal * discountValue / 100)
-    : discountValue;
+function parseIdList(value) {
+  if (Array.isArray(value)) return value.map(Number);
+  if (typeof value !== "string") return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.map(Number) : [];
+  } catch {
+    return [];
+  }
+}
+
+function sameIdList(left, right) {
+  const leftIds = parseIdList(left).sort((a, b) => a - b);
+  const rightIds = parseIdList(right).sort((a, b) => a - b);
+  return leftIds.length === rightIds.length && leftIds.every((id, index) => id === rightIds[index]);
+}
+
+function calculateOrderAmounts(
+  subtotal,
+  discountType,
+  discountValue,
+  gstRate,
+  taxMode = "Tax Exclusive",
+  discountAmountOverride = null,
+) {
+  const discountAmount = discountAmountOverride == null
+    ? discountType === "percentage"
+      ? roundCurrency(subtotal * discountValue / 100)
+      : discountValue
+    : readAmount(discountAmountOverride, "Coupon discount");
   if (discountAmount > subtotal) {
     throw requestError(400, "Fixed discount cannot exceed the order subtotal.");
   }
@@ -191,6 +217,9 @@ function normalizeOrder(body) {
   const userId = body.user_id == null || body.user_id === ""
     ? null
     : readText(body.user_id, "Customer ID", { max: 255 });
+  const couponCode = body.coupon_code == null || body.coupon_code === ""
+    ? null
+    : readText(body.coupon_code, "Coupon code", { max: 64 }).toUpperCase();
 
   return {
     userId,
@@ -211,6 +240,7 @@ function normalizeOrder(body) {
     paymentMethod,
     discountType,
     discountValue,
+    couponCode,
     gstRate,
     taxMode,
     status,
@@ -334,6 +364,7 @@ function mapOrder(row, address, items) {
     discount_type: row.discount_type || "percentage",
     discount_value: Number(row.discount_value || 0),
     discount_amount: Number(row.discount_amount || 0),
+    coupon_code: row.coupon_code || null,
     gst_rate: Number(row.gst_rate || 0),
     gst_amount: Number(row.gst_amount || 0),
     items,
@@ -605,20 +636,76 @@ function createOrderService(pool) {
           });
         }
 
+        let couponDiscountAmount = null;
+        if (options.coupon) {
+          const coupon = options.coupon;
+          if (options.couponSnapshot) {
+            if (paymentStatus !== "Paid" || order.couponCode !== coupon.code) {
+              throw requestError(409, "The paid coupon details do not match this order.");
+            }
+          } else {
+            const [couponRows] = await connection.execute(
+              `SELECT id, code, status, discount_type, discount_value, min_order_value,
+                      usage_limit_global, usage_limit_per_customer, usage_count, coupon_scope,
+                      applicable_product_ids, applicable_category_ids, applicable_subcategory_ids,
+                      (start_date <= NOW() AND expiry_date >= NOW()) AS is_current
+               FROM coupons WHERE id = ? FOR UPDATE`,
+              [coupon.id],
+            );
+            const currentCoupon = couponRows[0];
+            const couponChanged = !currentCoupon || order.couponCode !== coupon.code ||
+              String(currentCoupon.code).toUpperCase() !== coupon.code ||
+              currentCoupon.discount_type !== coupon.discount_type ||
+              Number(currentCoupon.discount_value) !== coupon.discount_value ||
+              Number(currentCoupon.min_order_value) !== coupon.min_order_value ||
+              currentCoupon.coupon_scope !== coupon.coupon_scope ||
+              !sameIdList(currentCoupon.applicable_product_ids, coupon.applicable_product_ids) ||
+              !sameIdList(currentCoupon.applicable_category_ids, coupon.applicable_category_ids) ||
+              !sameIdList(currentCoupon.applicable_subcategory_ids, coupon.applicable_subcategory_ids);
+            if (couponChanged) {
+              throw requestError(409, "This coupon has changed. Apply it again before placing your order.");
+            }
+            if (currentCoupon.status !== "active" || !Number(currentCoupon.is_current)) {
+              throw requestError(409, "This coupon is no longer valid.");
+            }
+            if (currentCoupon.usage_limit_global != null &&
+                Number(currentCoupon.usage_count) >= Number(currentCoupon.usage_limit_global)) {
+              throw requestError(409, "This coupon has reached its usage limit.");
+            }
+
+            const [usageRows] = await connection.execute(
+              `SELECT COUNT(*) AS order_count,
+                      SUM(CASE WHEN coupon_code = ? THEN 1 ELSE 0 END) AS coupon_uses
+               FROM orders WHERE user_id = ?`,
+              [coupon.code, order.userId],
+            );
+            const usage = usageRows[0] || {};
+            if (["first_order_only", "new_customers_only"].includes(currentCoupon.coupon_scope) &&
+                Number(usage.order_count) > 0) {
+              throw requestError(409, "This coupon is only available to new customers.");
+            }
+            if (Number(usage.coupon_uses || 0) >= Number(currentCoupon.usage_limit_per_customer || 1)) {
+              throw requestError(409, "You have already used this coupon the maximum number of times.");
+            }
+          }
+          couponDiscountAmount = Number(coupon.discount_amount);
+        }
+
         const { discountAmount, gstAmount, totalAmount } = calculateOrderAmounts(
           subtotal,
           order.discountType,
           order.discountValue,
           order.gstRate,
           order.taxMode,
+          couponDiscountAmount,
         );
 
         const [result] = await connection.execute(
           `INSERT INTO orders
            (user_id, customer_name, customer_email, customer_phone, order_type, fulfillment_type, payment_method,
-            payment_status, status, subtotal, discount_type, discount_value, discount_amount,
+            payment_status, status, subtotal, discount_type, discount_value, discount_amount, coupon_code,
              gst_rate, tax_mode, gst_amount, total_amount, razorpay_order_id, razorpay_payment_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             order.userId,
             order.customerName,
@@ -633,6 +720,7 @@ function createOrderService(pool) {
             order.discountType,
             order.discountValue,
             discountAmount,
+            order.couponCode,
             order.gstRate,
             order.taxMode,
             gstAmount,
@@ -641,6 +729,15 @@ function createOrderService(pool) {
             options.razorpayPaymentId || null,
           ],
         );
+        if (options.coupon) {
+          const [usageUpdate] = await connection.execute(
+            "UPDATE coupons SET usage_count = usage_count + 1 WHERE id = ?",
+            [options.coupon.id],
+          );
+          if (usageUpdate.affectedRows !== 1 && !options.couponSnapshot) {
+            throw requestError(409, "This coupon is no longer available.");
+          }
+        }
         const orderId = `ORD${String(result.insertId).padStart(4, "0")}`;
         await connection.execute(
           "UPDATE orders SET order_id = ? WHERE id = ?",
@@ -705,6 +802,7 @@ function createOrderService(pool) {
           discount_type: order.discountType,
           discount_value: order.discountValue,
           discount_amount: discountAmount,
+          coupon_code: order.couponCode,
           gst_rate: order.gstRate,
           tax_mode: order.taxMode,
           gst_amount: gstAmount,

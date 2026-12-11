@@ -36,6 +36,13 @@ test("inclusive GST is extracted from the amount after discount", () => {
   );
 });
 
+test("coupon discounts can be applied only to eligible items while retaining their coupon type", () => {
+  assert.deepEqual(
+    calculateOrderAmounts(250, "percentage", 25, 18, "Tax Inclusive", 50),
+    { discountAmount: 50, gstAmount: 30.51, totalAmount: 200 },
+  );
+});
+
 test("pickup orders need contact details but do not require or retain an address", () => {
   const order = normalizeOrder({
     ...requiredContactAndItemFields,

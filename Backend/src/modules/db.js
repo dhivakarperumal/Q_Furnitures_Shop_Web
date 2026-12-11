@@ -1384,6 +1384,7 @@ async function initializeDatabase(pool) {
       discount_type VARCHAR(16) NOT NULL DEFAULT 'percentage',
       discount_value DECIMAL(12,2) NOT NULL DEFAULT 0,
       discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+      coupon_code VARCHAR(64) NULL,
       gst_rate DECIMAL(5,2) NOT NULL DEFAULT 0,
       tax_mode VARCHAR(20) NOT NULL DEFAULT 'Tax Exclusive',
       gst_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -1402,7 +1403,8 @@ async function initializeDatabase(pool) {
       UNIQUE KEY orders_razorpay_payment_id_unique (razorpay_payment_id),
       KEY orders_status_created_idx (status, created_at),
       KEY orders_type_created_idx (order_type, created_at),
-      KEY orders_customer_phone_idx (customer_phone)
+      KEY orders_customer_phone_idx (customer_phone),
+      KEY orders_user_coupon_idx (user_id, coupon_code)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
   await pool.query(`
@@ -1550,6 +1552,7 @@ async function initializeDatabase(pool) {
     ["discount_type", "ALTER TABLE orders ADD COLUMN discount_type VARCHAR(16) NOT NULL DEFAULT 'percentage'"],
     ["discount_value", "ALTER TABLE orders ADD COLUMN discount_value DECIMAL(12,2) NOT NULL DEFAULT 0"],
     ["discount_amount", "ALTER TABLE orders ADD COLUMN discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0"],
+    ["coupon_code", "ALTER TABLE orders ADD COLUMN coupon_code VARCHAR(64) NULL"],
     ["gst_rate", "ALTER TABLE orders ADD COLUMN gst_rate DECIMAL(5,2) NOT NULL DEFAULT 0"],
     ["tax_mode", "ALTER TABLE orders ADD COLUMN tax_mode VARCHAR(20) NOT NULL DEFAULT 'Tax Exclusive'"],
     ["gst_amount", "ALTER TABLE orders ADD COLUMN gst_amount DECIMAL(12,2) NOT NULL DEFAULT 0"],
@@ -1567,6 +1570,9 @@ async function initializeDatabase(pool) {
   );
   if (!orderIndexes.some((index) => index.INDEX_NAME === "orders_order_id_unique")) {
     await pool.query("ALTER TABLE orders ADD UNIQUE KEY orders_order_id_unique (order_id)");
+  }
+  if (!orderIndexes.some((index) => index.INDEX_NAME === "orders_user_coupon_idx")) {
+    await pool.query("ALTER TABLE orders ADD KEY orders_user_coupon_idx (user_id, coupon_code)");
   }
   if (!orderIndexes.some((index) => index.INDEX_NAME === "orders_razorpay_order_id_unique")) {
     await pool.query("ALTER TABLE orders ADD UNIQUE KEY orders_razorpay_order_id_unique (razorpay_order_id)");

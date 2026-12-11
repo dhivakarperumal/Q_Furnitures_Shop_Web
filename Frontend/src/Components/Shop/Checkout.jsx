@@ -78,6 +78,9 @@ const Checkout = () => {
   const [taxSettingsLoading, setTaxSettingsLoading] = useState(true);
   const [taxSettingsError, setTaxSettingsError] = useState("");
   const [taxSettingsLoadKey, setTaxSettingsLoadKey] = useState(0);
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponLoading, setCouponLoading] = useState(false);
   const [form, setForm] = useState({
     customer_name: user?.name || user?.username || "",
     customer_email: user?.email || "",
@@ -113,6 +116,15 @@ const Checkout = () => {
     () => buyNowItem ? [buyNowItem] : cart,
     [buyNowItem, cart],
   );
+  const checkoutItemsSignature = JSON.stringify(checkoutItems.map((item) => [
+    item.id,
+    item.product_id,
+    item.combo_id,
+    item.quantity,
+    item.price,
+    item.colorName || item.variant_color || "",
+    item.size || item.variant_size || "",
+  ]));
 
   useEffect(() => {
     let active = true;
@@ -252,14 +264,20 @@ const Checkout = () => {
         ? "Single"
         : "Select items";
   const appliedGstRate = taxSettings?.gst_enabled ? taxSettings.gst_rate : 0;
+  const isCouponApplied = appliedCoupon?.cartSignature === checkoutItemsSignature &&
+    couponInput.trim().toUpperCase() === appliedCoupon.code;
+  const couponDiscount = isCouponApplied
+    ? Number(appliedCoupon.discount_amount || 0)
+    : 0;
+  const discountedSubtotal = Math.max(0, Math.round((subtotal - couponDiscount + Number.EPSILON) * 100) / 100);
   const gstAmount = taxSettings
-    ? Math.round((subtotal * appliedGstRate /
+    ? Math.round(((taxSettings.tax_mode === "Tax Inclusive" ? discountedSubtotal : subtotal) * appliedGstRate /
       (taxSettings.tax_mode === "Tax Inclusive" ? 100 + appliedGstRate : 100) + Number.EPSILON) * 100) / 100
     : null;
   const total = taxSettings
     ? taxSettings.tax_mode === "Tax Inclusive"
-      ? subtotal
-      : Math.round((subtotal + gstAmount + Number.EPSILON) * 100) / 100
+      ? discountedSubtotal
+      : Math.max(0, Math.round((subtotal + gstAmount - couponDiscount + Number.EPSILON) * 100) / 100)
     : null;
 
   const updateForm = (event) => {
@@ -385,7 +403,41 @@ const Checkout = () => {
       country: "",
       zip_code: "",
     } : {}),
+    coupon_code: isCouponApplied
+      ? appliedCoupon.code
+      : "",
   });
+
+  const applyCoupon = async () => {
+    const code = couponInput.trim();
+    if (!code || couponLoading || submitting) return;
+    setCouponLoading(true);
+    try {
+      const { data } = await api.post("/orders/checkout/apply-coupon", {
+        ...getCheckoutPayload(),
+        coupon_code: code,
+      });
+      if (!data?.coupon?.code || !Number.isFinite(Number(data.coupon.discount_amount))) {
+        throw new Error("The server returned an invalid coupon response.");
+      }
+      setAppliedCoupon({
+        ...data.coupon,
+        cartSignature: checkoutItemsSignature,
+      });
+      setCouponInput(data.coupon.code);
+      toast.success("Coupon applied successfully.");
+    } catch (error) {
+      setAppliedCoupon(null);
+      toast.error(error.response?.data?.message || error.message || "Could not apply this coupon.");
+    } finally {
+      setCouponLoading(false);
+    }
+  };
+
+  const removeCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput("");
+  };
 
   const verifyRazorpayPayment = async (paymentResponse) => {
     setSubmitting(true);
@@ -764,10 +816,58 @@ const Checkout = () => {
                       ))}
                     </ul>
                     <div className="mt-3 space-y-2 border-t border-[#eee4d8] pt-3 text-xs sm:text-sm">
+                      <div className="rounded-xl border border-[#eee4d8] bg-[#fffaf4] p-3">
+                        <label htmlFor="checkout-coupon" className="mb-2 block font-bold text-[#351d0e]">
+                          Coupon code
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            id="checkout-coupon"
+                            type="text"
+                            value={couponInput}
+                            onChange={(event) => setCouponInput(event.target.value.toUpperCase())}
+                            placeholder="Enter coupon code"
+                            maxLength={64}
+                            disabled={couponLoading || submitting}
+                            className="min-w-0 flex-1 rounded-lg border border-[#e5d8ca] bg-white px-3 py-2 text-sm uppercase outline-none focus:border-[#ef7412] disabled:opacity-60"
+                          />
+                          {isCouponApplied ? (
+                            <button
+                              type="button"
+                              onClick={removeCoupon}
+                              disabled={submitting}
+                              className="rounded-lg border border-[#e5d8ca] px-3 py-2 text-xs font-bold text-[#725d4b] hover:bg-white disabled:opacity-60"
+                            >
+                              Remove
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={applyCoupon}
+                              disabled={!couponInput.trim() || couponLoading || submitting}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#351d0e] px-3 py-2 text-xs font-bold text-white hover:bg-[#a34720] disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {couponLoading && <LoaderCircle size={13} className="animate-spin" />}
+                              Apply
+                            </button>
+                          )}
+                        </div>
+                        {isCouponApplied && (
+                          <p className="mt-2 text-xs font-semibold text-[#278044]">
+                            {appliedCoupon.name} applied
+                          </p>
+                        )}
+                      </div>
                       <div className="flex justify-between text-[#725d4b]">
                         <span>Subtotal ({checkoutItems.length} {checkoutItems.length === 1 ? "item" : "items"})</span>
                         <span className="font-semibold text-[#351d0e]">{formatCheckoutAmount(subtotal)}</span>
                       </div>
+                      {couponDiscount > 0 && (
+                        <div className="flex justify-between font-semibold text-[#278044]">
+                          <span>Coupon discount ({appliedCoupon.code})</span>
+                          <span>−{formatCheckoutAmount(couponDiscount)}</span>
+                        </div>
+                      )}
                       <div className="flex justify-between text-[#725d4b]">
                         <span className="flex items-center gap-1.5">
                           {taxSettings
