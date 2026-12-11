@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import { QRCodeSVG } from "qrcode.react";
@@ -677,30 +677,30 @@ export default function Settings() {
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {activeSectionData.fields.map((field) => (
-                <SettingField
-                  key={field.name}
-                  field={field}
-                  value={settings[field.name]}
-                  onChange={(value) => updateSetting(field.name, value)}
-                />
+                <Fragment key={field.name}>
+                  <SettingField
+                    field={field}
+                    value={settings[field.name]}
+                    onChange={(value) => updateSetting(field.name, value)}
+                  />
+                  {activeSection === "delivery" && field.name === "longitude" && (
+                    <div key="store-location-action" className="sm:col-span-2 -mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <p className="text-xs text-stone-500">Use this while at the store to fill its coordinates automatically.</p>
+                      <button
+                        type="button"
+                        onClick={useCurrentStoreLocation}
+                        disabled={gettingStoreLocation || deliverySettingsSaving}
+                        className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-sm font-bold text-orange-800 transition hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-60 sm:self-auto"
+                      >
+                        {gettingStoreLocation
+                          ? <LoaderCircle size={16} className="animate-spin" />
+                          : <LocateFixed size={16} />}
+                        {gettingStoreLocation ? "Getting location..." : "Use current location"}
+                      </button>
+                    </div>
+                  )}
+                </Fragment>
               ))}
-            </div>
-          )}
-
-          {activeSection === "delivery" && deliverySettingsLoaded && (
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-stone-500">Use this while at the store to fill its coordinates automatically.</p>
-              <button
-                type="button"
-                onClick={useCurrentStoreLocation}
-                disabled={gettingStoreLocation || deliverySettingsSaving}
-                className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-orange-200 bg-orange-50 px-4 py-2.5 text-sm font-bold text-orange-800 transition hover:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-60 sm:self-auto"
-              >
-                {gettingStoreLocation
-                  ? <LoaderCircle size={16} className="animate-spin" />
-                  : <LocateFixed size={16} />}
-                {gettingStoreLocation ? "Getting location..." : "Use current location"}
-              </button>
             </div>
           )}
 
