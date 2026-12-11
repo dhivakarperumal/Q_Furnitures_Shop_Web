@@ -155,7 +155,7 @@ export default function ProductCard({ product, compact = false }) {
             ) : (
               <button
                 type="button"
-                onClick={() => addToCart(product)}
+                onClick={() => addToCart(product, defaultVariant, defaultVariantSize)}
                 disabled={stock <= 0}
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border-2 border-[#ff7a00] bg-white px-2 text-xs font-bold text-[#351d0e] transition hover:bg-[#fff3e8] disabled:cursor-not-allowed disabled:border-[#c7b5a2] disabled:text-[#9a8979]"
               >
