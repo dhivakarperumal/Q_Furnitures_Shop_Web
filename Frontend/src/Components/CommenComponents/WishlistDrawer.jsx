@@ -4,11 +4,13 @@ import { useNavigate } from "react-router-dom";
 import { FiHeart, FiShoppingCart, FiX, FiTrash2 } from "react-icons/fi";
 import { StoreContext } from "../../PrivateRouter/StoreContext";
 import { resolveMediaUrl } from "../../utils/media";
+import RemoveItemConfirmModal from "./RemoveItemConfirmModal";
 
 const WishlistDrawer = ({ isOpen, onClose }) => {
   const { wishlist, loadingWishlist, toggleWishlist, addToCart, addComboToCart } = useContext(StoreContext);
   const navigate = useNavigate();
   const [quantities, setQuantities] = useState({});
+  const [itemPendingRemoval, setItemPendingRemoval] = useState(null);
   const getFavoriteKey = (item) => item.item_type === "combo"
     ? `combo-${item.combo_id}`
     : `product-${item.product_id ?? item.id}`;
@@ -17,15 +19,23 @@ const WishlistDrawer = ({ isOpen, onClose }) => {
     if (!isOpen) return undefined;
 
     const handleKeyDown = (event) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        if (itemPendingRemoval) setItemPendingRemoval(null);
+        else onClose();
+      }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, itemPendingRemoval]);
+
+  const closeDrawer = () => {
+    setItemPendingRemoval(null);
+    onClose();
+  };
 
   const goTo = (path) => {
-    onClose();
+    closeDrawer();
     navigate(path);
   };
 
@@ -65,24 +75,25 @@ const WishlistDrawer = ({ isOpen, onClose }) => {
   };
 
   return createPortal(
-    <div
-      className={`fixed inset-0 z-[60] overflow-hidden transition-opacity duration-300 ${isOpen ? "visible opacity-100" : "invisible opacity-0"}`}
-      aria-hidden={!isOpen}
-      inert={!isOpen}
-    >
-      <button
-        type="button"
-        aria-label="Close favorites"
-        onClick={onClose}
-        className="absolute inset-0 h-full w-full cursor-default bg-black/40"
-      />
-
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label="Favorites"
-        className={`absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-white shadow-2xl transition-transform duration-300 ease-out ${isOpen ? "translate-x-0" : "translate-x-full"}`}
+    <>
+      <div
+        className={`fixed inset-0 z-[60] overflow-hidden transition-opacity duration-300 ${isOpen ? "visible opacity-100" : "invisible opacity-0"}`}
+        aria-hidden={!isOpen}
+        inert={!isOpen}
       >
+        <button
+          type="button"
+          aria-label="Close favorites"
+          onClick={closeDrawer}
+          className="absolute inset-0 h-full w-full cursor-default bg-black/40"
+        />
+
+        <aside
+          role="dialog"
+          aria-modal="true"
+          aria-label="Favorites"
+          className={`absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-white shadow-2xl transition-transform duration-300 ease-out ${isOpen ? "translate-x-0" : "translate-x-full"}`}
+        >
         <div className="flex items-center justify-between border-b border-primary-dark bg-primary px-5 py-4 text-white">
           <div className="flex items-center gap-3">
             <FiHeart className="text-white" size={22} />
@@ -135,11 +146,7 @@ const WishlistDrawer = ({ isOpen, onClose }) => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (window.confirm(`Remove "${item.name || "this item"}" from your wishlist?`)) {
-                            toggleWishlist(item);
-                          }
-                        }}
+                        onClick={() => setItemPendingRemoval(item)}
                         aria-label={`Remove ${item.name || "item"}`}
                         className="shrink-0 rounded p-1 text-gray-400 transition hover:bg-red-50 hover:text-red-500"
                       >
@@ -199,8 +206,20 @@ const WishlistDrawer = ({ isOpen, onClose }) => {
             </button>
           </div>
         )}
-      </aside>
-    </div>,
+        </aside>
+      </div>
+      {isOpen && itemPendingRemoval && (
+        <RemoveItemConfirmModal
+          itemName={itemPendingRemoval.name || "this item"}
+          collection="wishlist"
+          onCancel={() => setItemPendingRemoval(null)}
+          onConfirm={() => {
+            toggleWishlist(itemPendingRemoval);
+            setItemPendingRemoval(null);
+          }}
+        />
+      )}
+    </>,
     document.body,
   );
 };

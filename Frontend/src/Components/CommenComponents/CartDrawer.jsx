@@ -1,13 +1,15 @@
-import React, { useContext, useEffect } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { FiMinus, FiPlus, FiShoppingCart, FiTrash2, FiX } from "react-icons/fi";
 import { StoreContext } from "../../PrivateRouter/StoreContext";
 import { resolveMediaUrl } from "../../utils/media";
+import RemoveItemConfirmModal from "./RemoveItemConfirmModal";
 
 const CartDrawer = ({ isOpen, onClose }) => {
   const { cart, loadingCart, removeFromCart, updateCartQuantity } = useContext(StoreContext);
   const navigate = useNavigate();
+  const [itemPendingRemoval, setItemPendingRemoval] = useState(null);
 
   const totalItems = cart.reduce((total, item) => total + Number(item.quantity || 0), 0);
   const totalAmount = cart.reduce(
@@ -19,15 +21,23 @@ const CartDrawer = ({ isOpen, onClose }) => {
     if (!isOpen) return undefined;
 
     const handleKeyDown = (event) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        if (itemPendingRemoval) setItemPendingRemoval(null);
+        else onClose();
+      }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, itemPendingRemoval]);
+
+  const closeDrawer = () => {
+    setItemPendingRemoval(null);
+    onClose();
+  };
 
   const goTo = (path) => {
-    onClose();
+    closeDrawer();
     navigate(path);
   };
 
@@ -42,24 +52,25 @@ const CartDrawer = ({ isOpen, onClose }) => {
   };
 
   return createPortal(
-    <div
-      className={`fixed inset-0 z-[60] overflow-hidden transition-opacity duration-300 ${isOpen ? "visible opacity-100" : "invisible opacity-0"}`}
-      aria-hidden={!isOpen}
-      inert={!isOpen}
-    >
-      <button
-        type="button"
-        aria-label="Close cart"
-        onClick={onClose}
-        className="absolute inset-0 h-full w-full cursor-default bg-black/40"
-      />
-
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label="Shopping cart"
-        className={`absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-white shadow-2xl transition-transform duration-300 ease-out ${isOpen ? "translate-x-0" : "translate-x-full"}`}
+    <>
+      <div
+        className={`fixed inset-0 z-[60] overflow-hidden transition-opacity duration-300 ${isOpen ? "visible opacity-100" : "invisible opacity-0"}`}
+        aria-hidden={!isOpen}
+        inert={!isOpen}
       >
+        <button
+          type="button"
+          aria-label="Close cart"
+          onClick={closeDrawer}
+          className="absolute inset-0 h-full w-full cursor-default bg-black/40"
+        />
+
+        <aside
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shopping cart"
+          className={`absolute right-0 top-0 flex h-full w-full max-w-md flex-col bg-white shadow-2xl transition-transform duration-300 ease-out ${isOpen ? "translate-x-0" : "translate-x-full"}`}
+        >
         <div className="flex items-center justify-between border-b border-primary-dark bg-primary px-5 py-4 text-white">
           <div className="flex items-center gap-3">
             <FiShoppingCart className="text-white" size={22} />
@@ -70,7 +81,7 @@ const CartDrawer = ({ isOpen, onClose }) => {
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeDrawer}
             aria-label="Close cart"
             className="rounded-full p-2 text-white transition hover:bg-white/20"
           >
@@ -123,11 +134,7 @@ const CartDrawer = ({ isOpen, onClose }) => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            if (window.confirm(`Remove "${item.name || "this item"}" from your cart?`)) {
-                              removeFromCart(item.id);
-                            }
-                          }}
+                          onClick={() => setItemPendingRemoval(item)}
                           aria-label={`Remove ${item.name || "item"}`}
                           className="shrink-0 rounded p-1 text-gray-400 transition hover:bg-red-50 hover:text-red-500"
                         >
@@ -196,7 +203,7 @@ const CartDrawer = ({ isOpen, onClose }) => {
             <button
               type="button"
               onClick={() => {
-                onClose();
+                closeDrawer();
                 navigate("/checkout", { state: { cartCheckout: true } });
               }}
               className="w-full rounded-lg bg-primary py-3 font-semibold text-white transition hover:bg-primary-dark"
@@ -212,8 +219,20 @@ const CartDrawer = ({ isOpen, onClose }) => {
             </button>
           </div>
         )}
-      </aside>
-    </div>,
+        </aside>
+      </div>
+      {isOpen && itemPendingRemoval && (
+        <RemoveItemConfirmModal
+          itemName={itemPendingRemoval.name || "this item"}
+          collection="cart"
+          onCancel={() => setItemPendingRemoval(null)}
+          onConfirm={() => {
+            removeFromCart(itemPendingRemoval.id);
+            setItemPendingRemoval(null);
+          }}
+        />
+      )}
+    </>,
     document.body,
   );
 };
