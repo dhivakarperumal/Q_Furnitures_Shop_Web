@@ -515,8 +515,7 @@ const CreateOrder = () => {
             p.product_code?.toLowerCase().includes(searchTerm);
         const matchesCategory = !selectedCategory ||
             String(p.category || "").trim().toLowerCase() === String(selectedCategory.name || "").trim().toLowerCase();
-        const isActive = String(p.status || "").toLowerCase() === "active";
-        return matchesSearch && matchesCategory && isActive && p.product_type !== "Combo Product";
+        return matchesSearch && matchesCategory && p.product_type !== "Combo Product";
     }).sort((a, b) => {
         if (productSort === "name") {
             return String(a.name || "").localeCompare(String(b.name || ""));
@@ -666,7 +665,12 @@ const CreateOrder = () => {
                                         {filteredProducts.map(product => {
                                             const productImage = getProductVariants(product)[0]?.images?.[0] || product.image;
                                             const price = product.selling_price || product.offer_price || product.price || 0;
-                                            const isAvailable = Number(product.total_stock || product.stock || 0) > 0;
+                                            const isActive = String(product.status || "").toLowerCase() === "active";
+                                            const hasStock = Number(product.total_stock || product.available_stock || product.stock || 0) > 0;
+                                            const isAvailable = isActive && hasStock;
+                                            const unavailableLabel = !isActive
+                                                ? product.status || "Unavailable"
+                                                : "Out of stock";
                                             const productQuantity = formData.items
                                                 .filter(item => item.product_id === product.id)
                                                 .reduce((total, item) => total + item.quantity, 0);
@@ -697,7 +701,7 @@ const CreateOrder = () => {
                                                             )}
                                                             {!isAvailable && (
                                                                 <span className="absolute left-2 top-2 rounded-full bg-slate-800/85 px-2 py-1 text-[9px] font-bold text-white">
-                                                                    Out of stock
+                                                                    {unavailableLabel}
                                                                 </span>
                                                             )}
                                                         </div>
