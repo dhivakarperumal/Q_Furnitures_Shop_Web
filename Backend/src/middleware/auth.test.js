@@ -30,6 +30,7 @@ test("allows designated summary reads but protects full-data routes", async (t) 
     "/banners/offers",
     "/reviews/published",
     "/settings/delivery/public",
+    "/settings/gst/public",
   ]) {
     const response = await fetch(`${baseUrl}${path}`);
     assert.equal(response.status, 200, `${path} should be publicly readable`);

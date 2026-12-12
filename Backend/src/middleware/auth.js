@@ -10,6 +10,7 @@ const PUBLIC_SUMMARY_ROUTES = new Set([
   "GET /api/banners/offers",
   "GET /api/reviews/published",
   "GET /api/settings/delivery/public",
+  "GET /api/settings/gst/public",
 ]);
 
 function requireAuthentication(request, response, next) {
